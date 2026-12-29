@@ -1,14 +1,7 @@
 #!/bin/sh
 
-# DSM7 常见实际路径（/var/packages/frpc/* 往往是符号链接）
 APP_VAR_DIR="/var/packages/frpc/var"
 APP_TARGET_DIR="/var/packages/frpc/target"
-if [ -d "/volume1/@appdata/frpc" ]; then
-    APP_VAR_DIR="/volume1/@appdata/frpc"
-fi
-if [ -d "/volume1/@appstore/frpc" ]; then
-    APP_TARGET_DIR="/volume1/@appstore/frpc"
-fi
 
 CFG_FILE="${APP_VAR_DIR}/frpc.toml"
 LOG_FILE="${APP_VAR_DIR}/frpc.log"
@@ -16,7 +9,24 @@ PID_FILE="${APP_VAR_DIR}/frpc.pid"
 TMP_FILE="/tmp/frpc.toml.$$"
 
 html_escape() {
-    sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+    sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'
+}
+
+require_dsm_admin() {
+    if [ -x /usr/syno/synoman/webman/authenticate.cgi ]; then
+        DSM_USER=$(/usr/syno/synoman/webman/authenticate.cgi 2>/dev/null | tr -d '\r\n')
+        if [ -z "$DSM_USER" ]; then
+            printf 'Status: 403 Forbidden\r\nContent-type: text/plain; charset=UTF-8\r\n\r\nUnauthorized\n'
+            exit 0
+        fi
+        if [ "$DSM_USER" != "root" ]; then
+            if ! id -Gn "$DSM_USER" 2>/dev/null | grep -qw administrators \
+               && ! synogroup --get administrators 2>/dev/null | grep -Fq "[$DSM_USER]"; then
+                printf 'Status: 403 Forbidden\r\nContent-type: text/plain; charset=UTF-8\r\n\r\nForbidden: administrators only\n'
+                exit 0
+            fi
+        fi
+    fi
 }
 
 urldecode() {
@@ -71,13 +81,10 @@ read_post_body() {
 # 判断 frpc 是否真正连上 frps（依据 frpc.log 中最后一次连接标志）
 frpc_connected() {
     # 优先用 netstat 检测 frpc 是否有 ESTABLISHED TCP 连接（实时、准确）。
-    # 连接失败/重连中 frpc 处于 SYN_SENT（不是 ESTABLISHED）→ 判定未连接。
-    # 日志末尾标志有 i/o timeout 写入延迟，刚重启/断线时可能误判为已连接。
+    # 若未命中（例如使用 quic/kcp UDP 协议，或非 root 权限看不到进程名），再回退日志检测。
     if command -v netstat >/dev/null 2>&1; then
         netstat -anp 2>/dev/null | grep -F "frpc" | grep -q "ESTABLISHED" && return 0
-        return 1
     fi
-    # netstat 不可用时回退日志检测
     [ -f "$LOG_FILE" ] || return 1
     last="$(grep -E 'login to server (success|failed)|connect to server error|start proxy success' "$LOG_FILE" 2>/dev/null | tail -n1)"
     case "$last" in
@@ -122,37 +129,46 @@ frpc_status() {
 }
 
 restart_frpc() {
-    # 快速路径（与 .spk 的 index.cgi 一致）：SIGKILL 强制终止 + nohup 直接拉起
-    # frpc 是 Go 程序，SIGTERM 会触发优雅退出并等待连接清理，可能耗时数秒；
-    # 用 -9 强制立即终止即可跳过 wait_for_status 的秒级轮询等待，实现点击保存秒级重启。
     if command -v pkill >/dev/null 2>&1; then
         pkill -9 -f "${APP_TARGET_DIR}/bin/frpc" >/dev/null 2>&1 || true
     else
         killall -9 frpc >/dev/null 2>&1 || true
     fi
     : > "${PID_FILE}" 2>/dev/null || true
-    nohup "${APP_TARGET_DIR}/bin/frpc" -c "${CFG_FILE}" >> "${LOG_FILE}" 2>&1 &
-    echo $! > "${PID_FILE}" 2>/dev/null || true
-    # 短等后确认进程存活（进程起来即算启动成功，不等 frps 连接）
-    sleep 0.5
-    if kill -0 $! 2>/dev/null; then
-        return 0
-    fi
 
-    # 兜底：快速路径未能拉起（权限/环境异常）时，回退标准脚本
-    if [ -x /var/packages/frpc/scripts/start-stop-status ]; then
-        /var/packages/frpc/scripts/start-stop-status stop >/dev/null 2>&1 || true
-        /var/packages/frpc/scripts/start-stop-status start >/dev/null 2>&1 || true
-        sleep 1
-        if /var/packages/frpc/scripts/start-stop-status status >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ] && id sc-frpc >/dev/null 2>&1; then
+        chown sc-frpc:sc-frpc "${CFG_FILE}" "${LOG_FILE}" "${PID_FILE}" 2>/dev/null || true
+        new_pid=$(su -s /bin/sh sc-frpc -c "nohup '${APP_TARGET_DIR}/bin/frpc' -c '${CFG_FILE}' >> '${LOG_FILE}' 2>&1 & echo \$!")
+        if [ -n "$new_pid" ]; then
+            printf '%s\n' "$new_pid" > "${PID_FILE}" 2>/dev/null || true
+            chown sc-frpc:sc-frpc "${PID_FILE}" 2>/dev/null || true
+            sleep 0.5
+            if kill -0 "$new_pid" 2>/dev/null; then
+                return 0
+            fi
+        fi
+    else
+        nohup "${APP_TARGET_DIR}/bin/frpc" -c "${CFG_FILE}" >> "${LOG_FILE}" 2>&1 &
+        new_pid=$!
+        printf '%s\n' "$new_pid" > "${PID_FILE}" 2>/dev/null || true
+        sleep 0.5
+        if kill -0 "$new_pid" 2>/dev/null; then
             return 0
         fi
+    fi
+
+    # 兜底：快速路径未能拉起时，回退 synopkg 重启
+    if [ -x /usr/syno/bin/synopkg ]; then
+        /usr/syno/bin/synopkg restart frpc >/dev/null 2>&1 && return 0
     fi
     return 1
 }
 
+require_dsm_admin
+
 METHOD="${REQUEST_METHOD:-GET}"
 QUERY="${QUERY_STRING:-}"
+QUERY_ESCAPED=$(printf '%s' "$QUERY" | html_escape)
 SAVED_MSG=""
 
 ACTION_RAW=$(get_param "action" "$QUERY")
@@ -178,20 +194,34 @@ if [ "$METHOD" = "POST" ]; then
     BODY=$(read_post_body)
     RAW_CONTENT=$(get_param "textcontent" "$BODY")
     NEW_CONTENT=$(urldecode "$RAW_CONTENT")
+    SAVE_OK=0
 
     if [ -n "$NEW_CONTENT" ]; then
         printf '%s' "$NEW_CONTENT" > "$TMP_FILE"
         sed -i 's/\r$//' "$TMP_FILE" 2>/dev/null || true
-        mv "$TMP_FILE" "$CFG_FILE"
+        [ -f "$CFG_FILE" ] || touch "$CFG_FILE"
+        cat "$TMP_FILE" > "$CFG_FILE"
+        rm -f "$TMP_FILE"
         chmod 644 "$CFG_FILE" 2>/dev/null || true
 
         if restart_frpc; then
+            SAVE_OK=1
             SAVED_MSG="保存成功，frpc 已重启。"
         else
             SAVED_MSG="保存成功，但重启失败，请手工执行：${APP_TARGET_DIR}/bin/frpc -c ${CFG_FILE}"
         fi
     else
         SAVED_MSG="未检测到可保存内容。"
+    fi
+
+    if [ "$ACTION" = "save" ]; then
+        printf 'Content-type: text/plain; charset=UTF-8\r\n\r\n'
+        if [ "$SAVE_OK" -eq 1 ]; then
+            printf 'OK|%s\n' "$SAVED_MSG"
+        else
+            printf 'ERR|%s\n' "$SAVED_MSG"
+        fi
+        exit 0
     fi
 fi
 
@@ -269,7 +299,7 @@ a { text-decoration: none; }
     </div>
   </div>
   <div class="msg" id="statusMsg"${MSG_HIDE}>$SAVED_MSG</div>
-  <form method="post" action="index.cgi?$QUERY" id="configForm" target="saveFrame" onsubmit="return saveConfig()">
+  <form method="post" action="index.cgi?$QUERY_ESCAPED" id="configForm" onsubmit="return saveConfig(event)">
     <div class="editor">
       <div class="gutter" id="lineGutter"></div>
       <textarea name="textcontent" id="cfgTextarea" spellcheck="false">$CFG_CONTENT</textarea>
@@ -283,8 +313,6 @@ a { text-decoration: none; }
     </div>
     <div id="logBox">点击“查看当前日志”加载。</div>
   </form>
-  <!-- 隐藏 iframe：表单提交到此处，主页面不刷新，日志窗口保持打开，只刷新状态 -->
-  <iframe name="saveFrame" style="display:none" aria-hidden="true"></iframe>
 </div>
 <script>
 var autoTimer = null;
@@ -338,14 +366,44 @@ function showChecking() {
   txt.textContent = '检测状态...';
 }
 
-function saveConfig() {
-  // 1) 点击瞬间立即显示“检测状态...”（同步，无延迟）
+var msgClearTimer = null;
+
+function showStatusMessage(text, isError) {
+  var msg = document.getElementById('statusMsg');
+  if (!msg) return;
+  if (msgClearTimer) { clearTimeout(msgClearTimer); msgClearTimer = null; }
+  msg.textContent = text;
+  msg.style.color = isError ? '#b91c1c' : '#0a7a0a';
+  msg.style.display = text ? 'block' : 'none';
+  if (text) {
+    msgClearTimer = setTimeout(function(){ msg.textContent = ''; msg.style.display = 'none'; }, 3500);
+  }
+}
+
+function saveConfig(e) {
+  if (e && e.preventDefault) e.preventDefault();
   showChecking();
-  // 2) 表单提交到隐藏 iframe（target=saveFrame），主页面不刷新，日志窗口保持打开。
-  //    采用原生表单 POST（可靠，能正常写入配置），不依赖 fetch。
-  // 3) 稍等 frpc 重启并连上 frps 后，只刷新状态（不刷新整个页面）。
-  setTimeout(refreshStatus, 1200);
-  return true; // 提交到 iframe
+  var ta = document.getElementById('cfgTextarea');
+  fetch(buildUrl('save'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+    body: 'textcontent=' + encodeURIComponent(ta.value),
+    cache: 'no-store'
+  })
+    .then(function(r){ return r.text(); })
+    .then(function(t){
+      t = (t || '').trim();
+      var sep = t.indexOf('|');
+      var code = sep === -1 ? 'ERR' : t.slice(0, sep);
+      var text = sep === -1 ? (t || '保存失败') : t.slice(sep + 1);
+      showStatusMessage(text, code !== 'OK');
+      setTimeout(refreshStatus, 1200);
+    })
+    .catch(function(err){
+      showStatusMessage('保存请求失败：' + err, true);
+      refreshStatus();
+    });
+  return false;
 }
 
 

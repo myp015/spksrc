@@ -6,9 +6,7 @@
             "desc": "Frpc客户端",
             "icon": "images/icon_{0}.png",
             "title": "Frpc客户端",
-            "texts": "texts",
             "allowMultiInstance": false,
-            "waterfallLoadTexts": true,
             "appWindow": "SYNO.SDS.Frpc.Main",
             "depend": []
         },
@@ -16,7 +14,6 @@
             "type": "lib",
             "title": "Frpc客户端",
             "icon": "images/icon_{0}.png",
-            "texts": "texts",
             "depend": []
         }
     }
