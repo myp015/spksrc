@@ -20,7 +20,7 @@ DSM_UI_DIR = ui
 DSM_APP_NAME = PeterSuh.SynoSmartInfo.AppInstance
 
 CONF_DIR = $(WORK_DIR)/generated-conf
-POST_STRIP_TARGET = synosmartinfo_extra_install
+COPY_TARGET = synosmartinfo_copy
 
 include ../../mk/spksrc.spk.mk
 
@@ -32,12 +32,13 @@ else
 HELPER_ARCH = $(ARCH)
 endif
 
-.PHONY: synosmartinfo_extra_install
-synosmartinfo_extra_install:
+.PHONY: synosmartinfo_copy
+synosmartinfo_copy:
+	@install -d -m 755 $(STAGING_DIR)
 	@install -d -m 755 $(STAGING_DIR)/bin
 	@install -m 755 src/bin/syno_smart_info.sh $(STAGING_DIR)/bin/syno_smart_info.sh
 	@install -d -m 755 $(STAGING_DIR)/bin/helper
-	@env $(ENV) sh -c '$$CC -O2 -Wall -Wextra -o "$(STAGING_DIR)/bin/helper/smartinfo-helper.$(HELPER_ARCH)" src/helper/smartinfo-helper.c'
+	@env $(ENV) sh -c 'CC_BIN="$${CC:-$(WORK_DIR)/../../../toolchain/syno-$(ARCH)-$(TCVERSION)/work/$(TC_TARGET)/bin/$(TC_PREFIX)gcc}"; "$$CC_BIN" -O2 -Wall -Wextra -o "$(STAGING_DIR)/bin/helper/smartinfo-helper.$(HELPER_ARCH)" src/helper/smartinfo-helper.c'
 	@chmod 0755 $(STAGING_DIR)/bin/helper/smartinfo-helper.$(HELPER_ARCH)
 	@install -d -m 755 $(STAGING_DIR)/ui
 	@cp -rf src/ui/* $(STAGING_DIR)/ui/
