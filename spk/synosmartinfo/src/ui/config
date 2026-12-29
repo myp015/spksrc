@@ -1,0 +1,19 @@
+{
+  "dsm-wrapper.js": {
+    "PeterSuh.SynoSmartInfo.AppInstance": {
+      "type": "app",
+      "title": "Syno Smart Info",
+      "version": "1.0",
+      "icon": "images/icon_256.png",
+      "allowMultiInstance": false,
+      "allUsers": true,
+      "appWindow": "PeterSuh.SynoSmartInfo.AppWindow",
+      "depend": ["PeterSuh.SynoSmartInfo.AppWindow"]
+    },
+    "PeterSuh.SynoSmartInfo.AppWindow": {
+      "type": "lib",
+      "title": "Syno Smart Info",
+      "icon": "images/icon_256.png"
+    }
+  }
+}

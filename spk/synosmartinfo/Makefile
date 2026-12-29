@@ -1,0 +1,47 @@
+SPK_NAME = Synosmartinfo
+SPK_VERS = 2.0.8
+SPK_REV = 1
+SPK_ICON = src/PACKAGE_ICON_256.PNG
+LICENSE_FILE = src/LICENSE
+
+REQUIRED_MIN_DSM = 7.0
+
+MAINTAINER = PeterSuh-Q3,007revad
+DISPLAY_NAME = Syno Smart Info
+DESCRIPTION = Synology Smart Info — a DSM floating-panel app for monitoring disk S.M.A.R.T. health, adapted from scripts originally created by 007revad.
+HOMEPAGE = https://github.com/PeterSuh-Q3/SynoSmartInfo
+LICENSE = MIT
+
+STARTABLE = no
+SERVICE_USER = auto
+SERVICE_SETUP = src/service-setup.sh
+
+DSM_UI_DIR = ui
+DSM_APP_NAME = PeterSuh.SynoSmartInfo.AppInstance
+
+CONF_DIR = $(WORK_DIR)/generated-conf
+POST_STRIP_TARGET = synosmartinfo_extra_install
+
+include ../../mk/spksrc.spk.mk
+
+ifneq ($(filter $(ARCH),$(X64_ARCHS)),)
+HELPER_ARCH = x86_64
+else ifneq ($(filter $(ARCH),$(ARMv8_ARCHS)),)
+HELPER_ARCH = aarch64
+else
+HELPER_ARCH = $(ARCH)
+endif
+
+.PHONY: synosmartinfo_extra_install
+synosmartinfo_extra_install:
+	@install -d -m 755 $(STAGING_DIR)/bin
+	@install -m 755 src/bin/syno_smart_info.sh $(STAGING_DIR)/bin/syno_smart_info.sh
+	@install -d -m 755 $(STAGING_DIR)/bin/helper
+	@env $(ENV) sh -c '$$CC -O2 -Wall -Wextra -o "$(STAGING_DIR)/bin/helper/smartinfo-helper.$(HELPER_ARCH)" src/helper/smartinfo-helper.c'
+	@chmod 0755 $(STAGING_DIR)/bin/helper/smartinfo-helper.$(HELPER_ARCH)
+	@install -d -m 755 $(STAGING_DIR)/ui
+	@cp -rf src/ui/* $(STAGING_DIR)/ui/
+	@chmod 0755 $(STAGING_DIR)/ui/api.cgi
+	@install -d -m 755 $(STAGING_DIR)/ui/result
+	@install -d -m 755 $(WORK_DIR)/generated-conf
+	@printf '{\n  "defaults": { "run-as": "package" },\n  "tool": [\n    {\n      "relpath": "bin/syno_smart_info.sh",\n      "user": "root",\n      "group": "package",\n      "permission": "0555"\n    },\n    {\n      "relpath": "bin/helper/smartinfo-helper.%s",\n      "user": "root",\n      "group": "package",\n      "permission": "6550"\n    }\n  ]\n}\n' "$(HELPER_ARCH)" > $(WORK_DIR)/generated-conf/privilege
