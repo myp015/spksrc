@@ -1,12 +1,14 @@
 SPK_NAME = Synosmartinfo
 SPK_VERS = 2.0.8
-SPK_REV = 2
+SPK_REV = 3
 SPK_ICON = src/PACKAGE_ICON_256.PNG
 LICENSE_FILE = src/LICENSE
 
 REQUIRED_MIN_DSM = 7.0
 
-MAINTAINER = PeterSuh-Q3,007revad
+MAINTAINER = PeterSuh-Q3
+MAINTAINER_URL = https://github.com/PeterSuh-Q3
+DISABLE_GITHUB_MAINTAINER = 1
 DISPLAY_NAME = Syno Smart Info
 DESCRIPTION = Synology Smart Info — a DSM floating-panel app for monitoring disk S.M.A.R.T. health, adapted from scripts originally created by 007revad.
 HOMEPAGE = https://github.com/PeterSuh-Q3/SynoSmartInfo

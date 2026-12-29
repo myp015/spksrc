@@ -162,6 +162,12 @@ def refresh_sspks_index() -> None:
         )
         if data.get("type") == "error":
             raise RuntimeError(f"Index step failed: {data.get('message', data)}")
+        for ev in data.get("events", []):
+            if ev.get("type") == "failure":
+                print(
+                    f"INDEX FAILURE: {ev.get('name', 'unknown')} -> {ev.get('detail', '')}",
+                    file=sys.stderr,
+                )
         after = int(data.get("after", after))
         print(
             f"Progress: {data.get('percent', 0)}% phase={data.get('phase')} "
