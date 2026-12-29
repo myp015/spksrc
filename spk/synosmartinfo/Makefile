@@ -1,6 +1,6 @@
 SPK_NAME = Synosmartinfo
 SPK_VERS = 2.0.8
-SPK_REV = 1
+SPK_REV = 2
 SPK_ICON = src/PACKAGE_ICON_256.PNG
 LICENSE_FILE = src/LICENSE
 
@@ -24,9 +24,9 @@ COPY_TARGET = synosmartinfo_copy
 
 include ../../mk/spksrc.spk.mk
 
-ifneq ($(filter $(ARCH),$(X64_ARCHS)),)
+ifneq ($(filter $(ARCH),$(x64_ARCHS) x64 x86_64),)
 HELPER_ARCH = x86_64
-else ifneq ($(filter $(ARCH),$(ARMv8_ARCHS)),)
+else ifneq ($(filter $(ARCH),$(ARMv8_ARCHS) aarch64),)
 HELPER_ARCH = aarch64
 else
 HELPER_ARCH = $(ARCH)
