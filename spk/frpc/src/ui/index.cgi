@@ -2,6 +2,7 @@
 
 APP_VAR_DIR="/var/packages/frpc/var"
 APP_TARGET_DIR="/var/packages/frpc/target"
+REAL_TARGET_DIR="$(readlink -f "$APP_TARGET_DIR" 2>/dev/null || echo "$APP_TARGET_DIR")"
 
 CFG_FILE="${APP_VAR_DIR}/frpc.toml"
 LOG_FILE="${APP_VAR_DIR}/frpc.log"
@@ -78,15 +79,20 @@ read_post_body() {
 }
 
 # 运行状态显示：frpc 是否运行 + PID
-# 判断 frpc 是否真正连上 frps（依据 frpc.log 中最后一次连接标志）
+# 判断 frpc 是否真正连上 frps（依据 netstat 与 frpc.log 中最后一次连接标志）
 frpc_connected() {
-    # 优先用 netstat 检测 frpc 是否有 ESTABLISHED TCP 连接（实时、准确）。
+    local pid="$1"
+    # 优先用 netstat 检测当前 PID 是否有 ESTABLISHED TCP 连接（实时、准确）。
     # 若未命中（例如使用 quic/kcp UDP 协议，或非 root 权限看不到进程名），再回退日志检测。
     if command -v netstat >/dev/null 2>&1; then
-        netstat -anp 2>/dev/null | grep -F "frpc" | grep -q "ESTABLISHED" && return 0
+        if [ -n "$pid" ]; then
+            netstat -anp 2>/dev/null | grep -F "${pid}/frpc" | grep -q "ESTABLISHED" && return 0
+        else
+            netstat -anp 2>/dev/null | grep -F "frpc" | grep -q "ESTABLISHED" && return 0
+        fi
     fi
     [ -f "$LOG_FILE" ] || return 1
-    last="$(grep -E 'login to server (success|failed)|connect to server error|start proxy success' "$LOG_FILE" 2>/dev/null | tail -n1)"
+    last="$(grep -E '=== frpc restarting|login to server (success|failed)|connect to server error|try to reconnect to server|start proxy success' "$LOG_FILE" 2>/dev/null | tail -n1)"
     case "$last" in
         *"login to server success"*|*"start proxy success"*) return 0 ;;
         *) return 1 ;;
@@ -94,7 +100,7 @@ frpc_connected() {
 }
 
 frpc_status() {
-    # 1) 进程是否存活（PID 文件优先）
+    # 1) 进程是否存活（PID 文件优先，再按真实路径/符号链接/进程名查找）
     local pid=""
     if [ -f "$PID_FILE" ]; then
         pid="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
@@ -103,11 +109,13 @@ frpc_status() {
         fi
     fi
     if [ -z "$pid" ] && command -v pgrep >/dev/null 2>&1; then
-        pid="$(pgrep -f "${APP_TARGET_DIR}/bin/frpc" 2>/dev/null | head -n1 | tr -d '[:space:]')"
+        pid="$(pgrep -f "${REAL_TARGET_DIR}/bin/frpc" 2>/dev/null | head -n1 | tr -d '[:space:]')"
+        [ -z "$pid" ] && pid="$(pgrep -f "${APP_TARGET_DIR}/bin/frpc" 2>/dev/null | head -n1 | tr -d '[:space:]')"
+        [ -z "$pid" ] && pid="$(pgrep -x frpc 2>/dev/null | head -n1 | tr -d '[:space:]')"
     fi
     if [ -z "$pid" ]; then
         # busybox ps：DSM 上 ps 输出格式可能不同，逐列找进程号
-        line="$(ps 2>/dev/null | grep -F "${APP_TARGET_DIR}/bin/frpc" | grep -v grep | head -n1)"
+        line="$(ps 2>/dev/null | grep -E "${REAL_TARGET_DIR}/bin/frpc|${APP_TARGET_DIR}/bin/frpc" | grep -v grep | head -n1)"
         if [ -n "$line" ]; then
             pid="$(printf '%s' "$line" | awk '{print $1}' | tr -d '[:space:]')"
             [ -n "$pid" ] && [ "$pid" -gt 0 ] 2>/dev/null || pid=""
@@ -121,7 +129,7 @@ frpc_status() {
     fi
 
     # 进程存活，但需确认真正连上 frps（连接失败也视为已停止）
-    if frpc_connected; then
+    if frpc_connected "$pid"; then
         printf 'running|%s' "$pid"
     else
         printf 'stopped|'
@@ -129,12 +137,20 @@ frpc_status() {
 }
 
 restart_frpc() {
+    if [ -f "$PID_FILE" ]; then
+        old_pid="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+        [ -n "$old_pid" ] && kill -9 "$old_pid" >/dev/null 2>&1 || true
+    fi
     if command -v pkill >/dev/null 2>&1; then
+        pkill -9 -f "${REAL_TARGET_DIR}/bin/frpc" >/dev/null 2>&1 || true
         pkill -9 -f "${APP_TARGET_DIR}/bin/frpc" >/dev/null 2>&1 || true
+        pkill -9 -x frpc >/dev/null 2>&1 || true
     else
         killall -9 frpc >/dev/null 2>&1 || true
     fi
+    sleep 0.2
     : > "${PID_FILE}" 2>/dev/null || true
+    printf '\n=== frpc restarting at %s ===\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "${LOG_FILE}" 2>/dev/null || true
 
     if [ "$(id -u)" -eq 0 ] && id sc-frpc >/dev/null 2>&1; then
         chown sc-frpc:sc-frpc "${CFG_FILE}" "${LOG_FILE}" "${PID_FILE}" 2>/dev/null || true
