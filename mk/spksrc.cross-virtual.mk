@@ -1,35 +1,55 @@
-NAME = $(PKG_NAME)
+###############################################################################
+# spksrc.cross-virtual.mk
+#
+# Source-less "virtual" cross package: builds and packages a set of DEPENDS
+# without any source of its own - e.g. to select one versioned variant among
+# cross/<pkg>-<version>. Part of the cross-* entry-point family.
+#
+# Packages using this only declare DEPENDS (and optionally OPTIONAL_DEPENDS);
+# there is no download / checksum / configure / compile step. By convention
+# their PKG_NAME carries a "-virtual" suffix so it stays distinct from the real
+# package(s) it aggregates.
+###############################################################################
+
+# No own source and no build environment (avoids variable leakage).
+BUILD_SYSTEM  = none
+NAME          = $(PKG_NAME)
 COOKIE_PREFIX = $(PKG_NAME)-
 
+# Nothing to fetch or verify.
 download:
-download-all:
 checksum:
 
 ifneq ($(ARCH),)
-ARCH_SUFFIX = -$(ARCH)-$(TCVERSION)
 ifneq ($(ARCH),noarch)
-TC = syno$(ARCH_SUFFIX)
+TC = syno-$(ARCH)-$(TCVERSION)
 endif
 endif
 
-include ../../mk/spksrc.directories.mk
 include ../../mk/spksrc.common.mk
 
 ifneq ($(REQUIRE_KERNEL),)
 $(error cross-virtual cannot be used when REQUIRE_KERNEL is set)
 endif
 
-include ../../mk/spksrc.pre-check.mk
-include ../../mk/spksrc.cross-env.mk
-include ../../mk/spksrc.depend.mk
+include ../../mk/spksrc.rules/depend.mk
 
+# Arch/version gating, the common cross environment, then resolve DEPENDS.
+include ../../mk/spksrc.rules/pre-check.mk
+include ../../mk/spksrc.cross/env-default.mk
+include ../../mk/spksrc.rules/dependency.mk
+
+# A virtual package has no source, so there is nothing to `make install`: the
+# real files are staged by the dependencies. Skip the install step (nop) and
+# just run the plist/packaging machinery over whatever the dependencies staged.
 INSTALL_TARGET = nop
 install: depend
-include ../../mk/spksrc.install.mk
+include ../../mk/spksrc.build/install.mk
 
 plist: install
-include ../../mk/spksrc.plist.mk
+include ../../mk/spksrc.build/plist.mk
 
 all: install plist
 
-include ../../mk/spksrc.supported.mk
+# make all-<supported|latest>
+include ../../mk/spksrc.rules/supported.mk

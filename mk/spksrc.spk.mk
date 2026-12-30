@@ -1,4 +1,7 @@
-### Rules to create the spk package
+###############################################################################
+# spksrc.spk.mk
+#
+# Rules to create the spk package
 #   Most of the rules are imported from spksrc.*.mk files
 #
 # Variables:
@@ -14,7 +17,7 @@
 #  INSTALLER_SCRIPT             (optional) Use installer script from given file
 #  CONF_DIR                     (optional) To provide a package specific conf folder with files (e.g. privilege file)
 #  LICENSE_FILE                 (optional) Add licence from given file
-# 
+#
 # Internal variables used in this file:
 #  NAME                         The internal name of the package.
 #                               Note that all synocoummunity packages use lowercase names.
@@ -25,9 +28,7 @@
 #  SPK_CONTENT                  List of files and folders that are added to package.tgz within the spk file.
 #  DSM_SCRIPT_FILES             List of script files that are in the scripts folder within the spk file.
 #
-
-# Common makefiles
-include ../../mk/spksrc.common.mk
+###############################################################################
 
 # Configure the included makefiles
 NAME = $(SPK_NAME)
@@ -39,22 +40,23 @@ ifneq ($(ARCH),noarch)
 ifneq ($(SPK_PACKAGE_ARCHS),)
 SPK_ARCH = $(SPK_PACKAGE_ARCHS)
 else
-ifeq ($(findstring $(ARCH),$(GENERIC_ARCHS)),$(ARCH))
-SPK_ARCH = $(filter-out $(UNSUPPORTED_ARCHS) $(REMOVE_FROM_GENERIC_ARCHS),$(TC_ARCH))
-else
-SPK_ARCH = $(filter-out $(UNSUPPORTED_ARCHS),$(TC_ARCH))
-endif
+# GENERIC_ARCHS is only defined further down: tested when SPK_ARCH is expanded
+SPK_ARCH = $(filter-out $(UNSUPPORTED_ARCHS) $(if $(filter $(ARCH),$(GENERIC_ARCHS)),$(REMOVE_FROM_GENERIC_ARCHS)),$(TC_ARCH))
 endif
 ifeq ($(SPK_NAME_ARCH),)
 SPK_NAME_ARCH = $(ARCH)
 endif
 SPK_TCVERS = $(TCVERSION)
 TC = syno$(ARCH_SUFFIX)
+ifeq ($(strip $(REQUIRE_TOOLKIT)),1)
+TK = $(TC)
+endif
 endif
 endif
 
-# Common directories (must be set after ARCH_SUFFIX)
-include ../../mk/spksrc.directories.mk
+
+# Common makefiles
+include ../../mk/spksrc.common.mk
 
 ifeq ($(ARCH),noarch)
 ifneq ($(strip $(TCVERSION)),)
@@ -64,14 +66,14 @@ SPK_NAME_ARCH = noarch
 ifeq ($(call version_ge, $(TCVERSION), 7.0),1)
 ifeq ($(call version_ge, $(TCVERSION), 7.2),1)
 SPK_TCVERS = dsm72
-TC_OS_MIN_VER = 7.2-64570
+TC_OS_MIN_VER = 7.2-63134
 else
 SPK_TCVERS = dsm7
 TC_OS_MIN_VER = 7.0-40000
 endif
 else ifeq ($(call version_ge, $(TCVERSION), 6.1),1)
 SPK_TCVERS = dsm6
-TC_OS_MIN_VER = 6.1-15284
+TC_OS_MIN_VER = 6.1-15047
 else ifeq ($(call version_ge, $(TCVERSION), 3.0),1)
 SPK_TCVERS = all
 TC_OS_MIN_VER = 3.1-1594
@@ -82,16 +84,8 @@ endif
 endif
 endif
 
-# Force minimal DSM version policy for all packages
-ifneq ($(findstring 6.2,$(TCVERSION)),)
-OS_MIN_VER = 6.1-15284
-endif
-ifneq ($(findstring 7.2,$(TCVERSION)),)
-OS_MIN_VER = 7.2-64570
-endif
-
 ifeq ($(call version_lt, ${TC_OS_MIN_VER}, 6.1)$(call version_ge, ${TC_OS_MIN_VER}, 3.0),11)
-OS_MIN_VER = $(or $(OS_MIN_VER),$(TC_OS_MIN_VER))
+OS_MIN_VER = $(TC_OS_MIN_VER)
 else
 ifneq ($(strip $(OS_MIN_VER)),)
 $(warning WARNING: OS_MIN_VER is forced to $(OS_MIN_VER) (default by toolchain is $(TC_OS_MIN_VER)))
@@ -100,31 +94,38 @@ OS_MIN_VER = $(TC_OS_MIN_VER)
 endif
 endif
 
+# make keeps the blanks between a value and a comment after it, SPK_REV = 9 # unreleased
+# reading "9 ": out of the package's file name and its INFO version.
+SPK_VERS := $(strip $(SPK_VERS))
+SPK_REV := $(strip $(SPK_REV))
+
 SPK_FILE_NAME = $(PACKAGES_DIR)/$(SPK_NAME)_$(SPK_NAME_ARCH)-$(SPK_TCVERS)_$(SPK_VERS)-$(SPK_REV).spk
 
 #####
 
 # Do not initialize any environment to avoid variable leakage.
-DEFAULT_ENV = none
+BUILD_SYSTEM = none
 
 #####
 
-include ../../mk/spksrc.pre-check.mk
+include ../../mk/spksrc.rules/depend.mk
+
+include ../../mk/spksrc.rules/pre-check.mk
 
 # Even though this makefile doesn't cross compile,
 # we need this to setup the cross environment.
-include ../../mk/spksrc.cross-env.mk
+include ../../mk/spksrc.cross/env-default.mk
 
-include ../../mk/spksrc.depend.mk
+include ../../mk/spksrc.rules/dependency.mk
 
 copy: depend
 include ../../mk/spksrc.wheel.mk
 
 copy: wheel
-include ../../mk/spksrc.copy.mk
+include ../../mk/spksrc.spk/copy.mk
 
 strip: copy
-include ../../mk/spksrc.strip.mk
+include ../../mk/spksrc.spk/strip.mk
 
 
 # Scripts
@@ -162,21 +163,35 @@ endif
 # Generic service scripts
 include ../../mk/spksrc.service.mk
 
+# Task Scheduler tasks created by the DSM 6 and 7 wizards (SCHEDULED_TASK_BOOTUP, _SHUTDOWN)
+include ../../mk/spksrc.spk/scheduled-task.mk
+
 icon: strip
 ifneq ($(strip $(SPK_ICON)),)
-include ../../mk/spksrc.icon.mk
+include ../../mk/spksrc.spk/icon.mk
 endif
 
 ifeq ($(strip $(MAINTAINER)),)
 $(error Add MAINTAINER for '$(SPK_NAME)' in spk Makefile or set default MAINTAINER in local.mk.)
 endif
 
+MAINTAINER_NAME = $(strip $(MAINTAINER))
+
+# A GitHub login: one word of a-z, 0-9 and hyphens, no leading, trailing or doubled
+# hyphen (the 39-character cap is not checked). Pure make, no fork.
+_maintainer_login_chars := a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 -
+_maintainer_drop_chars = $(if $(2),$(call _maintainer_drop_chars,$(subst $(firstword $(2)),,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+is_github_login = $(if $(and $(strip $(1)),$(if $(word 2,$(1)),,1),$(if $(call _maintainer_drop_chars,$(call lower,$(1)),$(_maintainer_login_chars)),,1),$(if $(findstring --,$(1)),,1),$(if $(filter -% %-,$(1)),,1)),1)
+
 ifeq ($(strip $(DISABLE_GITHUB_MAINTAINER)),)
-get_github_maintainer_url = $(shell wget --quiet --spider https://github.com/$(1) && echo "https://github.com/$(1)" || echo "")
-get_github_maintainer_name = $(shell curl -s -H application/vnd.github.v3+json https://api.github.com/users/$(1) | jq -r '.name' | sed -e 's|null||g' | sed -e 's|^$$|$(1)|g' )
+# GITHUB_TOKEN, where CI passes it, lifts the 60 requests/hour of an anonymous client. A
+# failed lookup is reported, instead of silently publishing the login as the name.
+_maintainer_github_user = curl -fsS -H 'Accept: application/vnd.github+json' $(if $(GITHUB_TOKEN),-H 'Authorization: Bearer $(GITHUB_TOKEN)') https://api.github.com/users/$(1) 2>/dev/null
+get_github_maintainer_url = $(if $(call is_github_login,$(1)),https://github.com/$(1))
+get_github_maintainer_name = $(if $(call is_github_login,$(1)),$(or $(shell $(call _maintainer_github_user,$(1)) | jq -r '.name // .login'),$(warning GitHub lookup of MAINTAINER $(1) failed: the login is used)$(1)),$(1))
 else
 get_github_maintainer_url = "https://github.com/SynoCommunity"
-get_github_maintainer_name = $(MAINTAINER)
+get_github_maintainer_name = $(MAINTAINER_NAME)
 endif
 
 $(WORK_DIR)/INFO: SHELL:=/bin/sh
@@ -199,14 +214,14 @@ $(WORK_DIR)/INFO:
 	@/bin/echo -n "${DESCRIPTION}" | sed -e 's/\\//g' -e 's/"/\\"/g' >> $@
 	@echo "\"" >> $@
 	@echo $(foreach LANGUAGE, $(LANGUAGES), \
-	  $(shell [ ! -z "$(DESCRIPTION_$(shell echo $(LANGUAGE) | tr [:lower:] [:upper:]))" ] && \
+	  $(shell [ ! -z "$(DESCRIPTION_$(call upper,$(LANGUAGE)))" ] && \
 	    /bin/echo -n "description_$(LANGUAGE)=\\\"" && \
-	    /bin/echo -n "$(DESCRIPTION_$(shell echo $(LANGUAGE) | tr [:lower:] [:upper:]))"  | sed -e 's/"/\\\\\\"/g' && \
+	    /bin/echo -n "$(DESCRIPTION_$(call upper,$(LANGUAGE)))"  | sed -e 's/"/\\\\\\"/g' && \
 	    /bin/echo -n "\\\"\\\n")) | sed -e 's/ description_/description_/g' >> $@
 	@echo arch=\"$(SPK_ARCH)\" >> $@
-	@echo maintainer=\"$(call get_github_maintainer_name,$(MAINTAINER))\" >> $@
+	@echo maintainer=\"$(call get_github_maintainer_name,$(MAINTAINER_NAME))\" >> $@
 ifeq ($(strip $(MAINTAINER_URL)),)
-	@echo maintainer_url=\"$(call get_github_maintainer_url,$(MAINTAINER))\" >> $@
+	@echo maintainer_url=\"$(call get_github_maintainer_url,$(MAINTAINER_NAME))\" >> $@
 else
 	@echo maintainer_url=\"$(MAINTAINER_URL)\" >> $@
 endif
@@ -235,7 +250,7 @@ ifneq ($(strip $(SUPPORTURL)),)
 	@echo support_url=\"$(SUPPORTURL)\" >> $@
 endif
 ifneq ($(strip $(INSTALL_DEP_SERVICES)),)
-	@echo install_dep_services=\"$(INSTALL_DEP_SERVICES)\" >> $@
+	@echo 'install_dep_services="$(subst ",,$(INSTALL_DEP_SERVICES))"' >> $@
 endif
 ifneq ($(strip $(START_DEP_SERVICES)),)
 	@echo start_dep_services=\"$(START_DEP_SERVICES)\" >> $@
@@ -295,7 +310,7 @@ ifneq ($(strip $(CHANGELOG)),)
 	@echo changelog=\"$(CHANGELOG)\" >> $@
 endif
 ifneq ($(strip $(SPK_DEPENDS)),)
-	@echo install_dep_packages=\"$(SPK_DEPENDS)\" >> $@
+	@echo 'install_dep_packages="$(subst ",,$(SPK_DEPENDS))"' >> $@
 endif
 ifneq ($(strip $(CONF_DIR)),)
 	@echo support_conf_folder=\"yes\" >> $@
@@ -342,10 +357,26 @@ $(DSM_LICENSE_FILE): $(LICENSE_FILE)
 	@$(dsm_resource_copy)
 
 ### Packaging rules
+
+# SOURCE_DATE_EPOCH is the reproducible-builds.org standard name, which is why tar, gzip
+# and ImageMagick all honour it. Last commit touching the package: a revision, not a run.
+# Assigned immediately, and only when unset: an exported recursive variable is
+# re-expanded for every process make starts, which would run git log each time.
+ifeq ($(origin SOURCE_DATE_EPOCH),undefined)
+SOURCE_DATE_EPOCH := $(or $(shell git log -1 --format=%ct -- $(CURDIR) 2>/dev/null),\
+                          $(shell date -r $(firstword $(wildcard $(CURDIR)/Makefile)) +%s 2>/dev/null))
+endif
+export SOURCE_DATE_EPOCH
+
+# --sort=name because tar otherwise takes the directory order, --mtime because it
+# otherwise takes each file's own date. gzip needs only -n, ImageMagick reads the variable.
+TAR_REPRODUCIBLE = --sort=name --mtime=@$(SOURCE_DATE_EPOCH) --owner=root --group=root
 $(WORK_DIR)/package.tgz: icon service
 	$(create_target_dir)
 	@[ -f $@ ] && rm $@ || true
-	(cd $(STAGING_DIR) && find . -mindepth 1 -maxdepth 1 -not -empty | tar cpzf $@ --owner=root --group=root --files-from=/dev/stdin)
+	# --sort=name and gzip -n: without them the archive carries the directory order
+	# and the time of the run, so two identical builds differ byte for byte.
+	(cd $(STAGING_DIR) && find . -mindepth 1 -maxdepth 1 -not -empty | tar cpf - $(TAR_REPRODUCIBLE) --files-from=/dev/stdin | gzip -n > $@)
 
 DSM_SCRIPTS = $(addprefix $(DSM_SCRIPTS_DIR)/,$(DSM_SCRIPT_FILES))
 
@@ -397,7 +428,11 @@ endif
 .PHONY: info-checksum
 info-checksum:
 	@$(MSG) "Creating checksum for $(SPK_NAME)"
-	@sed -i -e "s|checksum=\".*|checksum=\"$$(md5sum $(WORK_DIR)/package.tgz | cut -d" " -f1)\"|g" $(WORK_DIR)/INFO
+	@# `sed -i` rewrites INFO every time, which makes it newer than the .spk and forces a
+	@# repackage even when the checksum is the same. Compare first.
+	@_sum=$$(md5sum $(WORK_DIR)/package.tgz | cut -d" " -f1) ; \
+	 grep -q "checksum=\"$${_sum}\"" $(WORK_DIR)/INFO 2>/dev/null || \
+	 sed -i -e "s|checksum=\".*|checksum=\"$${_sum}\"|g" $(WORK_DIR)/INFO
 
 
 # file names to be used with "find" command
@@ -420,7 +455,7 @@ wizards:
 ifeq ($(call version_ge, ${TCVERSION}, 7.0),1)
 	@$(MSG) "Create default DSM7 uninstall wizard"
 	@mkdir -p $(DSM_WIZARDS_DIR)
-	@find $(SPKSRC_MK)wizard -maxdepth 1 -type f -and \( -name "uninstall_uifile" -or -name "uninstall_uifile_???" \) -print -exec cp -f {} $(DSM_WIZARDS_DIR) \;
+	@find $(MKDIR)/wizard -maxdepth 1 -type f -and \( -name "uninstall_uifile" -or -name "uninstall_uifile_???" \) -print -exec cp -f {} $(DSM_WIZARDS_DIR) \;
 ifeq ($(strip $(WIZARDS_DIR)),)
 	$(eval SPK_CONTENT += WIZARD_UIFILES)
 endif
@@ -482,6 +517,10 @@ ifneq ($(strip $(WIZARDS_DIR)),)
 	   find $(DSM_WIZARDS_DIR) -maxdepth 1 -type f -name "*.sh" -print -exec chmod 0755 {} \; ;\
 	fi
 endif
+ifdef scheduled_task_wizards
+	$(if $(filter WIZARD_UIFILES,$(SPK_CONTENT)),,$(eval SPK_CONTENT += WIZARD_UIFILES))
+	$(scheduled_task_wizards)
+endif
 
 .PHONY: conf
 conf:
@@ -499,13 +538,61 @@ ifneq ($(strip $(DSM_LICENSE)),)
 SPK_CONTENT += LICENSE
 endif
 
-$(SPK_FILE_NAME): $(WORK_DIR)/package.tgz $(WORK_DIR)/INFO info-checksum icons service $(DSM_SCRIPTS) wizards $(DSM_LICENSE) conf
+# Its files are .PHONY on purpose, so make stops seeing them as files and repackaged every
+# run. Keep the regeneration; let a digest of what actually goes in decide instead.
+.PHONY: spk-md5sum
+spk-md5sum: $(WORK_DIR)/package.tgz $(WORK_DIR)/INFO info-checksum icons service $(DSM_SCRIPTS) wizards $(DSM_LICENSE) conf
+	@cd $(WORK_DIR) && find $(SPK_CONTENT) -type f 2>/dev/null | sort | xargs -r md5sum | md5sum > .md5sum_done.new
+	@if cmp -s $(WORK_DIR)/.md5sum_done.new $(WORK_DIR)/.md5sum_done ; then \
+	   rm -f $(WORK_DIR)/.md5sum_done.new ; \
+	 else \
+	   mv -f $(WORK_DIR)/.md5sum_done.new $(WORK_DIR)/.md5sum_done ; \
+	 fi
+
+$(WORK_DIR)/.md5sum_done: spk-md5sum ;
+
+$(SPK_FILE_NAME): $(WORK_DIR)/.md5sum_done
 	$(create_target_dir)
-	(cd $(WORK_DIR) && tar cpf $@ --group=root --owner=root $(SPK_CONTENT))
+	(cd $(WORK_DIR) && tar cpf $@ $(TAR_REPRODUCIBLE) $(SPK_CONTENT))
 
 package: $(SPK_FILE_NAME)
 
-all: package
+# -----------------------------------------------------------------------------
+# Stage1: Toolchain (MANDATORY) + Toolkit (OPTIONAL) bootstrap
+# -----------------------------------------------------------------------------
+TCVARS_DONE := $(WORK_DIR)/.stage1-tcvars_done
+TKVARS_DONE := $(WORK_DIR)/.stage1-tkvars_done
+
+.PHONY: spk-stage1
+# spk-meta-source (the meta SOURCE build loop) lives in spksrc.rules/dependency.mk
+spk-stage1: $(TCVARS_DONE) $(TKVARS_DONE) spk-meta-source
+
+ifneq ($(strip $(TC)),)
+$(TCVARS_DONE):
+	@$(MAKE) WORK_DIR=$(TC_WORK_DIR) $(FWRD_ARGS) --no-print-directory -C ../../toolchain/$(TC) toolchain
+	@$(MAKE) WORK_DIR=$(WORK_DIR) $(FWRD_ARGS) --no-print-directory -C ../../toolchain/$(TC) tcvars
+else
+$(TCVARS_DONE): ;
+endif
+
+# $(TK) is only being set if REQUIRE_TOOLKIT=1
+ifneq ($(strip $(TK)),)
+$(TKVARS_DONE):
+	@$(MAKE) WORK_DIR=$(TK_WORK_DIR) $(FWRD_ARGS) --no-print-directory -C ../../toolkit/$(TK) toolkit
+	@$(MAKE) WORK_DIR=$(WORK_DIR) $(FWRD_ARGS) --no-print-directory -C ../../toolkit/$(TK) tkvars
+else
+$(TKVARS_DONE): ;
+endif
+
+# -----------------------------------------------------------------------------
+# Stage2: Define package as a real target that does the work
+# -----------------------------------------------------------------------------
+.PHONY: spk-stage2
+spk-stage2: package
+
+all:
+	$(call RUNLOG,spk-stage1)
+	$(call RUNLOG,spk-stage2)
 
 
 ### spk-specific clean rules
@@ -537,19 +624,28 @@ clean-source: spkclean
 
 spkclean:
 	rm -fr work-*/.copy_done \
-	       work-*/.depend_done \
+	       work-*/.dependency_done \
+	       work-*/depend-*.mk \
+	       work-*/depends \
 	       work-*/.icon_done \
+	       work-*/.md5sum_done* \
+	       work-*/.PLIST \
+	       work-*/.DEPEND \
 	       work-*/.strip_done \
+	       work-*/.stage0-bootstrap_done \
+	       work-*/.stage1-tcvars_done \
+	       work-*/.stage1-tkvars_done \
 	       work-*/.wheel_done \
 	       work-*/conf \
 	       work-*/scripts \
 	       work-*/staging \
-	       work-*/tc_vars.mk \
+	       work-*/tc_vars*.mk \
 	       work-*/tc_vars.cmake \
 	       work-*/tc_vars.meson-* \
 	       work-*/package.tgz \
 	       work-*/INFO \
 	       work-*/PLIST \
+	       work-*/PLIST.tmp \
 	       work-*/PACKAGE_ICON* \
 	       work-*/WIZARD_UIFILES
 
@@ -558,6 +654,7 @@ wheelclean: spkclean
 	rm -fr work*/.wheel_done \
 	       work*/.wheel_*_done \
 	       work-*/wheelhouse \
+	       work-*/logs/wheel-*.log \
 	       work-*/install/var/packages/**/target/share/wheelhouse
 	@make --no-print-directory dependency-flat | sort -u | grep '\(cross\|python\)/' | while read depend ; do \
 	   makefile="../../$${depend}/Makefile" ; \
@@ -574,6 +671,8 @@ wheelclean: spkclean
 wheelclean-%: spkclean
 	rm -f work-*/.wheel_done \
 	      work-*/wheelhouse/$*-*.whl
+	@# $* is <name>-<version>, as in the cookies; the log goes by the name
+	wheel="$*" ; rm -f work-*/logs/wheel-$${wheel%-*}.log
 	find work-* -type f -regex '.*\.wheel_\(download\|compile\|install\)-$*_done' -exec rm -f {} \;
 
 wheelcleancache:
@@ -585,6 +684,7 @@ wheelcleanall: wheelcleancache wheelclean
 crossenvclean: wheelclean
 	rm -fr work-*/crossenv*
 	rm -fr work-*/.crossenv-*_done
+	rm -f work-*/logs/crossenv-*.log
 
 crossenvcleanall: wheelcleanall crossenvclean
 
@@ -596,9 +696,9 @@ pythoncleanall: pythonclean
 	rm -fr work-*/[Pp]ython* work-*/.python*
 
 ### For managing make all-<supported|latest>
-include ../../mk/spksrc.supported.mk
+include ../../mk/spksrc.rules/supported.mk
 
 ### For managing make publish-all-<supported|latest>
-include ../../mk/spksrc.publish.mk
+include ../../mk/spksrc.spk/publish.mk
 
 ###

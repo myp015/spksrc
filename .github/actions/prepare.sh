@@ -1,112 +1,223 @@
 #!/bin/bash
 
 # Part of github build action
-# 
+#
 # Evaluate packages to build and referenced source files to download.
 #
 # Functions:
 # - Build all packages defined by ${USER_SPK_TO_BUILD} and ${GH_SPK_PACKAGES}
-# - Evaluate additional packages to build depending on changed folders defined in ${GH_DEPENDENT_PACKAGES}.
-# - synocli-videodriver is moved to head of packages to build first if triggered by its ffmpeg5-7
-# - python310-313 and ffmpeg5-7 are moved to head of remaining packages to build when triggered by its own or a dependent.
-# - Referenced native and cross packages of the packages to build are added to the download list.
+# - Evaluate additional packages to build depending on changed folders defined in ${GH_DEPENDENT_PACKAGES}
+# - Classify packages by architecture and minimum DSM version requirements
+# - Collect referenced native and cross packages into the download list
+#
+# Outputs (via GITHUB_OUTPUT):
+# - arch_packages                  : space-separated list of arch-specific packages to build (standard DSM)
+# - noarch_packages                : space-separated list of noarch packages to build (standard DSM)
+# - has_arch_packages              : true/false
+# - has_noarch_packages            : true/false
+# - arch_min_dsm<V>_packages       : space-separated list of arch packages requiring min DSM version
+# - noarch_min_dsm<V>_packages     : space-separated list of noarch packages requiring min DSM version
+# - has_arch_min_dsm<V>_packages   : true/false
+# - has_noarch_min_dsm<V>_packages : true/false
+# - download_packages              : space-separated list of cross/native packages to pre-download
+# - videodriver                    : 0 when the videodriver meta must be left out of the builds
 
 set -o pipefail
 
+# ===========================================================================
+# Configuration — update these lists when versions are added or removed
+# ===========================================================================
+
+# DSM versions above the default builds (6.2.4, 7.1) that require special handling.
+# Packages declaring REQUIRED_MIN_DSM equal to one of these will only be built
+# for the corresponding toolchain, not for the standard ones.
+min_dsm_versions=(7.2 7.3 7.4)
+
+# The videodriver meta and its tools: heavy builds that almost never change. Automatic runs
+# build them only when change detection named one; manual runs always do (see section 1).
+videodriver_packages="synocli-videodriver synocli-videodriver-tools"
+videodriver=1
+
+# ===========================================================================
+
+# ---------------------------------------------------------------------------
+# Collect packages that declare REQUIRED_MIN_DSM = <version>,
+# preserving the order already established in $packages.
+#
+# Usage: collect_min_dsm_packages <version>
+# Prints the space-separated list to stdout.
+# ---------------------------------------------------------------------------
+collect_min_dsm_packages() {
+    local version="$1"
+    local result=
+    for package in ${packages}; do
+        if [ -f "./spk/${package}/Makefile" ]; then
+            if [ "$(sed -n 's/^[[:space:]]*REQUIRED_MIN_DSM[[:space:]]*[?:]\{0,1\}=[[:space:]]*//p' "./spk/${package}/Makefile" | xargs)" = "${version}" ]; then
+                result+="${package} "
+            fi
+        fi
+    done
+    echo ${result} | xargs
+}
+
+# ===========================================================================
+# 1. Collect raw package list
+# ===========================================================================
 echo "::group:: ---- find dependent packages"
 
 # Generate local.mk to capture DEFAULT_TC
 make setup-synocommunity
 DEFAULT_TC=$(grep DEFAULT_TC local.mk | cut -f2 -d= | xargs)
 
-# all packages to build from changes or manual definition
+# All packages to build from changes or manual definition
 SPK_TO_BUILD="${USER_SPK_TO_BUILD} ${GH_SPK_PACKAGES} "
 
-# get dependency list
-# dependencies in this list include the cross or native folder (i.e. native/python cross/glib)
+# Get dependency list
+# Dependencies in this list include the cross or native folder (i.e. native/python cross/glib)
 echo "Building dependency list..."
-DEPENDENCY_LIST=./dependency-list.txt
-make dependency-list 2> /dev/null > ${DEPENDENCY_LIST}
-
-# search for dependent spk packages
-for package in ${GH_DEPENDENCY_FOLDERS}
-do
-    echo "===> Searching for dependent package: ${package}"
-    packages=$(cat "${DEPENDENCY_LIST}" | grep -w "${package}" | grep -o ".*:" | tr ':' ' ' | sort -u | tr '\n' ' ')
-    echo "===> Found: ${packages}"
-    SPK_TO_BUILD+=" ${packages}"
-done
-
-# fix for packages with different names
-if [ "$(echo ${SPK_TO_BUILD} | grep -o ' nzbdrone ')" != "" ]; then
-    SPK_TO_BUILD=$(echo "${SPK_TO_BUILD}" | tr ' ' '\n' | grep -v "^nzbdrone$" | tr '\n' ' ')" sonarr3"
-fi
-if [ "$(echo ${SPK_TO_BUILD} | grep -o ' python ')" != "" ]; then
-    SPK_TO_BUILD=$(echo "${SPK_TO_BUILD}" | tr ' ' '\n' | grep -v "^python$" | tr '\n' ' ')" python2"
+DEPENDENCY_LIST=$(mktemp)
+DEPENDENCY_LOG=$(mktemp)
+trap 'rm -f "${DEPENDENCY_LIST}" "${DEPENDENCY_LOG}"' EXIT
+if ! make dependency-list-spk > "${DEPENDENCY_LIST}" 2> "${DEPENDENCY_LOG}"; then
+    echo "===> ERROR: failed to generate dependency list" >&2
+    cat "${DEPENDENCY_LOG}" >&2
+    exit 1
 fi
 
-# remove duplicate packages
-packages=$(printf %s "${SPK_TO_BUILD}" | tr ' ' '\n' | sort -u | tr '\n' ' ')
-
-# for ffmpeg v5-7 find all packages that depend on them
-for i in {5..7}; do
-    ffmpeg_dependent_packages=$(find spk/ -maxdepth 2 -mindepth 2 -name "Makefile" -exec grep -Ho "FFMPEG_PACKAGE = ffmpeg${i}" {} \; | grep -Po ".*spk/\K[^/]*" | sort | tr '\n' ' ')
-
-    # If packages contain a package that depends on ffmpeg (or is ffmpeg),
-    # then ensure relevant ffmpeg spk is first in list
-    for package in ${packages}
-    do
-        if [ "$(echo ffmpeg${i} ${ffmpeg_dependent_packages} | grep -ow ${package})" != "" ]; then
-            packages_without_ffmpeg=$(echo "${packages}" | tr ' ' '\n' | grep -v "^ffmpeg${i}\$" | tr '\n' ' ')
-            packages="ffmpeg${i} ${packages_without_ffmpeg}"
-            break
-        fi
+# Search for dependent spk packages
+# Parse the dependency list once, keeping exact package/dependency token
+# matches. Prefix matches are wrong here: native/nodejs must not select
+# consumers of native/nodejs-22, and cross/glib must not select cross/glib-2.58.
+declare -A package_deps
+declare -A dep_packages
+while IFS= read -r line; do
+    package_name="${line%%:*}"
+    [ "${package_name}" = "${line}" ] && continue
+    deps="${line#*:}"
+    package_deps["${package_name}"]="${deps}"
+    for dep in ${deps}; do
+        dep_packages["${dep}"]+=" ${package_name}"
     done
+done < "${DEPENDENCY_LIST}"
+
+for package in ${GH_DEPENDENCY_FOLDERS}; do
+    echo "===> Searching for dependent package: ${package}"
+    found=$(printf '%s\n' "${dep_packages[${package}]:-}" | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ')
+    if [ -n "${found}" ]; then
+        echo "===> Found: ${found}"
+    else
+        echo "===> Found: none"
+    fi
+    SPK_TO_BUILD+=" ${found}"
 done
 
-# for synocli-videodriver that ffmpeg v5-7 depends on
-videodrv_dependent_packages=$(find spk/ -maxdepth 2 -mindepth 2 -name "Makefile" -exec grep -Ho "spksrc.videodriver.mk" {} \; | grep -Po ".*spk/\K[^/]*" | sort | tr '\n' ' ')
+# Remove duplicate packages
+packages=$(printf '%s' "${SPK_TO_BUILD}" | tr ' ' '\n' | sort -u | tr '\n' ' ')
 
-# If packages contain a package that depends on spksrc.videodriver.mk,
-# then ensure synocli-videodriver spk is first in list
-for package in ${packages}
-do
-    if [ "$(echo synocli-videodriver ${videodrv_dependent_packages} | grep -ow ${package})" != "" ]; then
-        packages_without_videodrv=$(echo "${packages}" | tr ' ' '\n' | grep -v "^synocli-videodriver\$" | tr '\n' ' ')
-        packages="synocli-videodriver ${packages_without_videodrv}"
-        break
+# Remove disabled packages (marked with a BROKEN or DISABLED file) or invalid packages
+# (no Makefile and not in dependency list). Packages with a BROKEN or DISABLED file are
+# always skipped regardless of their presence in the dependency list.
+filtered_packages=
+for package in ${packages}; do
+    if [ -f "./spk/${package}/BROKEN" ] || [ -f "./spk/${package}/DISABLED" ]; then
+        broken_reason=$(cat "./spk/${package}/BROKEN" "./spk/${package}/DISABLED" 2>/dev/null)
+        echo "===> Skipping disabled package: ${package} (${broken_reason})"
+    elif [ -z "${package_deps[${package}]:-}" ] && [ ! -f "./spk/${package}/Makefile" ]; then
+        echo "===> Skipping invalid package (no Makefile, not in dependency list): ${package}"
+    else
+        filtered_packages+="${package} "
     fi
 done
+packages=$(echo "${filtered_packages}" | xargs)
 
-# for python (310, 311, 312, 313) find all packages that depend on them
-for py in python310 python311 python312 python313; do
-    python_dependent_packages=$(find spk/ -maxdepth 2 -mindepth 2 -name "Makefile" -exec grep -Ho "PYTHON_PACKAGE = ${py}" {} \; | grep -Po ".*spk/\K[^/]*" | sort | tr '\n' ' ')
+# Every package builds its own metas through BUILD_DEPENDS, so the only question left is
+# the videodriver one: a manual dispatch, or a change that named it above, pays for it.
+if [ "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]; then
+    videodriver=0
+    for package in ${packages}; do
+        case " ${videodriver_packages} " in
+            *" ${package} "*) videodriver=1 ;;
+        esac
+    done
+    if [ "${videodriver}" = "0" ]; then
+        echo "===> Leaving out the videodriver meta: automatic run, no change of its own"
+    fi
+fi
 
-    # If packages contain a package that depends on python (or is python), then ensure
-    # relevant python spk is first in list
-    for package in ${packages}
-    do
-        if [ "$(echo ${py} ${python_dependent_packages} | grep -ow ${package})" != "" ]; then
-            packages_without_python=$(echo "${packages}" | tr ' ' '\n' | grep -v "^${py}\$" | tr '\n' ' ')
-            packages="${py} ${packages_without_python}"
-            break
+
+# ===========================================================================
+# 2. Classify packages: arch-specific vs noarch, and by minimum DSM version
+#    All classifications iterate over $packages to preserve build order.
+# ===========================================================================
+
+# Collect DSM-restricted packages first so they can be excluded from standard builds.
+
+# Find all noarch packages (needed for classification)
+all_noarch=$(find spk/ -maxdepth 2 -mindepth 2 -name "Makefile" \
+    -exec grep -Ho '^override ARCH' {} \; \
+    | grep -Po ".*spk/\K[^/]*" | sort | tr '\n' ' ')
+declare -A noarch_set
+for package in ${all_noarch}; do
+    noarch_set["${package}"]=1
+done
+
+# Collect DSM-restricted packages, split into arch and noarch lists.
+for version in "${min_dsm_versions[@]}"; do
+    v=${version//.}
+    result=$(collect_min_dsm_packages "${version}")
+
+    # Split into arch and noarch using intermediate variables
+    arch_var="arch_min_dsm${v}_packages"
+    noarch_var="noarch_min_dsm${v}_packages"
+
+    # Build strings in temporary variables first
+    arch_list=""
+    noarch_list=""
+    for pkg in ${result}; do
+        if [ -n "${noarch_set[${pkg}]:-}" ]; then
+            noarch_list="${noarch_list}${noarch_list:+ }${pkg}"
+        else
+            arch_list="${arch_list}${arch_list:+ }${pkg}"
         fi
+    done
+
+    # Assign to dynamic variable names
+    declare "${arch_var}=${arch_list}"
+    declare "${noarch_var}=${noarch_list}"
+
+    # Set has_* variables
+    has_arch_var="has_arch_min_dsm${v}_packages"
+    has_noarch_var="has_noarch_min_dsm${v}_packages"
+    declare "${has_arch_var}=$([ -n "${arch_list}" ] && echo 'true' || echo 'false')"
+    declare "${has_noarch_var}=$([ -n "${noarch_list}" ] && echo 'true' || echo 'false')"
+done
+
+# Build the combined list of all DSM-restricted packages for exclusion from the
+# standard builds. Each list holds what declares that REQUIRED_MIN_DSM itself, and
+# nothing may be exempt: a package that refuses DSM 7.1 cannot build there.
+declare -A min_dsm_set
+for version in "${min_dsm_versions[@]}"; do
+    v=${version//.}
+    eval "arch_pkgs=\$arch_min_dsm${v}_packages"
+    eval "noarch_pkgs=\$noarch_min_dsm${v}_packages"
+    for pkg in ${arch_pkgs} ${noarch_pkgs}; do
+        min_dsm_set["${pkg}"]=1
     done
 done
 
-# find all noarch packages
-all_noarch=$(find spk/ -maxdepth 2 -mindepth 2 -name "Makefile" -exec grep -Ho "override ARCH" {} \; | grep -Po ".*spk/\K[^/]*" | sort | tr '\n' ' ')
-
-# separate noarch and arch specific packages
-# and filter out packages that are removed or do not exist (e.g. nzbdrone)
+# Separate noarch and arch-specific packages.
+# Filter out packages that are removed or do not exist (e.g. nzbdrone).
+# Exclude DSM-restricted non-meta packages from standard builds.
 arch_packages=
 noarch_packages=
 has_arch_packages='false'
 has_noarch_packages='false'
-for package in ${packages}
-do
+for package in ${packages}; do
     if [ -f "./spk/${package}/Makefile" ]; then
-        if [ "$(echo ${all_noarch} | grep -ow ${package})" = "" ]; then
+        if [ -n "${min_dsm_set[${package}]:-}" ]; then
+            continue
+        fi
+        if [ -z "${noarch_set[${package}]:-}" ]; then
             arch_packages+="${package} "
             has_arch_packages='true'
         else
@@ -116,42 +227,84 @@ do
     fi
 done
 
-# evaluate packages that require DSM 7.2
-min_dsm72_packages=
-has_min_dsm72_packages='false'
-for package in ${packages}
-do
-    if [ -f "./spk/${package}/Makefile" ]; then
-        if [ "$(grep REQUIRED_MIN_DSM ./spk/${package}/Makefile | cut -d= -f2 | xargs)" = "7.2" ]; then
-            min_dsm72_packages+="${package} "
-            has_min_dsm72_packages='true'
-        fi
-    fi
+# ===========================================================================
+# 3. Export all outputs to GITHUB_OUTPUT
+# ===========================================================================
+
+# Static outputs
+output_vars=(
+    arch_packages
+    noarch_packages
+    has_arch_packages
+    has_noarch_packages
+    videodriver
+)
+
+# Dynamic outputs — arch and noarch per DSM version
+for version in "${min_dsm_versions[@]}"; do
+    v=${version//.}
+    output_vars+=("arch_min_dsm${v}_packages" "has_arch_min_dsm${v}_packages")
+    output_vars+=("noarch_min_dsm${v}_packages" "has_noarch_min_dsm${v}_packages")
 done
 
-if [ "${has_min_dsm72_packages}" = "true" ]; then
-    echo "===> Min DSM 7.2 packages found: ${min_dsm72_packages}"
-fi
-
-echo "arch_packages=${arch_packages}" >> $GITHUB_OUTPUT
-echo "noarch_packages=${noarch_packages}" >> $GITHUB_OUTPUT
-echo "has_arch_packages=${has_arch_packages}" >> $GITHUB_OUTPUT
-echo "has_noarch_packages=${has_noarch_packages}" >> $GITHUB_OUTPUT
-echo "has_min_dsm72_packages=${has_min_dsm72_packages}" >> $GITHUB_OUTPUT
+for var in "${output_vars[@]}"; do
+    echo "${var}=${!var}" >> $GITHUB_OUTPUT
+done
 
 echo "::endgroup::"
 
+# ===========================================================================
+# 4. Build summary — display what will be built per target for easier debugging
+# ===========================================================================
+echo ""
+echo "::group:: ---- build summary"
+echo ""
+echo "STANDARD builds (DSM 6.2.4, 7.1):"
+if [ -n "${arch_packages}" ]; then
+    echo "  arch    : ${arch_packages}"
+else
+    echo "  arch    : none"
+fi
+if [ -n "${noarch_packages}" ]; then
+    echo "  noarch  : ${noarch_packages}"
+else
+    echo "  noarch  : none"
+fi
+
+echo ""
+echo "RESTRICTED builds (min DSM version):"
+any_restricted='false'
+for version in "${min_dsm_versions[@]}"; do
+    v=${version//.}
+    arch_var="arch_min_dsm${v}_packages"
+    noarch_var="noarch_min_dsm${v}_packages"
+    has_arch_var="has_arch_min_dsm${v}_packages"
+    has_noarch_var="has_noarch_min_dsm${v}_packages"
+    if [ "${!has_arch_var}" = "true" ] || [ "${!has_noarch_var}" = "true" ]; then
+        echo "  DSM ${version} arch: ${!arch_var}"
+        echo "  DSM ${version} noarch: ${!noarch_var}"
+        any_restricted='true'
+    fi
+done
+if [ "${any_restricted}" = "false" ]; then
+    echo "  none"
+fi
+echo "::endgroup::"
+
+# ===========================================================================
+# 5. Evaluate download list for all packages to build
+# ===========================================================================
+
 if [ -z "${packages}" ]; then
     echo "===> No packages to download. <==="
-    echo "download_packages" >> $GITHUB_OUTPUT
+    echo "download_packages=" >> $GITHUB_OUTPUT
 else
     echo "===> PACKAGES to download references for: ${packages}"
     DOWNLOAD_LIST=
-    for package in ${packages}
-    do
-        DOWNLOAD_LIST+=$(cat "${DEPENDENCY_LIST}" | grep "^${package}:" | grep -o ":.*" | tr ':' ' ' | sort -u | tr '\n' ' ')
+    for package in ${packages}; do
+        DOWNLOAD_LIST+="${package_deps[${package}]:-} "
     done
-    # remove duplicate downloads
-    downloads=$(printf %s "${DOWNLOAD_LIST}" | tr ' ' '\n' | sort -u | tr '\n' ' ')
+    # Remove duplicate downloads
+    downloads=$(printf '%s' "${DOWNLOAD_LIST}" | tr ' ' '\n' | sort -u | tr '\n' ' ')
     echo "download_packages=${downloads}" >> $GITHUB_OUTPUT
 fi

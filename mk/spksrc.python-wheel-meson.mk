@@ -1,3 +1,6 @@
+###############################################################################
+# spksrc.python-wheel-meson.mk
+#
 # python-meson wheel build
 #
 # By default uses $(CROSSENV)/bin/cross-python -m build
@@ -11,12 +14,21 @@
 #     pip: --config-settings=install-args='<value>'
 #   build: -Cinstall-args='<value>'
 #
+###############################################################################
 
 # Setup common directories
-include ../../mk/spksrc.directories.mk
 
 # Common makefiles
 include ../../mk/spksrc.common.mk
+
+###
+
+# If meta-spk python not available, build locally
+ifdef PYTHON_PACKAGE
+ifeq ($(wildcard $(PYTHON_PACKAGE_WORK_DIR)),)
+DEPENDS += cross/$(PYTHON_PACKAGE)
+endif
+endif
 
 ###
 
@@ -24,10 +36,10 @@ include ../../mk/spksrc.common.mk
 MESON_PYTHON = 1
 
 # meson specific configurations
-include ../../mk/spksrc.cross-meson-env.mk
+include ../../mk/spksrc.cross/env-meson.mk
 
 # meson cross-file usage definition
-include ../../mk/spksrc.cross-meson-crossfile.mk
+include ../../mk/spksrc.cross/meson-crossfile.mk
 
 # 1- Prepare the crossenv
 # 2- Generate the per-dependency cross-file definition
@@ -48,11 +60,12 @@ endif
 # Define where is located the crossenv
 CROSSENV_WHEEL_PATH = $(firstword $(wildcard $(WORK_DIR)/crossenv-$(or $(PKG_REAL_NAME),$(PKG_NAME))-$(PKG_VERS) $(WORK_DIR)/crossenv-$(or $(PKG_REAL_NAME),$(PKG_NAME)) $(WORK_DIR)/crossenv-default))
 
-# If using spksrc.python.mk with PYTHON_STAGING_PREFIX defined
+# If using spksrc.spk-meta/python.mk with PYTHON_STAGING_INSTALL_PREFIX defined
 # then redirect STAGING_INSTALL_PREFIX so rust
 # wheels can find openssl and other libraries
-ifneq ($(wildcard $(PYTHON_STAGING_PREFIX)),)
-STAGING_INSTALL_PREFIX := $(PYTHON_STAGING_PREFIX)
+
+ifneq ($(wildcard $(PYTHON_STAGING_INSTALL_PREFIX)),)
+STAGING_INSTALL_PREFIX := $(PYTHON_STAGING_INSTALL_PREFIX)
 endif
 
 ###
@@ -65,9 +78,10 @@ prepare_crossenv:
 .PHONY: build_meson_python_wheel
 
 build_meson_python_wheel: SHELL:=/bin/bash
+build_meson_python_wheel: private ENV += $(_WHEEL_COLOR)
 build_meson_python_wheel:
 	$(foreach e,$(shell cat $(CROSSENV_WHEEL_PATH)/build/python-cc.mk),$(eval $(e)))
-	@set -o pipefail; { \
+	@$(RUNLOG_BEGIN) \
 	. $(CROSSENV) ; \
 	if [ -e "$(CROSSENV)" ] ; then \
 	   export PATH=$(call dedup,$(CROSSENV_PATH)/cross/bin:$(CROSSENV_PATH)/build/bin:$(CROSSENV_PATH)/bin:$${PATH}, :) ; \
@@ -82,29 +96,28 @@ build_meson_python_wheel:
 	$(MSG) \
 	   _PYTHON_HOST_PLATFORM=\"$(TC_TARGET)\" \
 	   PATH=$${PATH} \
-	   $$(which cross-python) -m build -w -n -x . \
+	   $$(which cross-python) -m build -w -n -x $(MESON_BASE_DIR) \
 	   $(foreach arg,$(CONFIGURE_ARGS),-Csetup-args=\"$(arg)\" ) \
 	   $(foreach arg,$(INSTALL_ARGS),-Cinstall-args=\"$(arg)\" ) \
-	   -Cbuilddir=\"$(MESON_BUILD_DIR)\" \
+	   -Cbuilddir=\"$(BUILD_DIR)\" \
 	   --outdir $(WHEELHOUSE) \
 	   --verbose ; \
-	cd $(MESON_BASE_DIR) && env $(ENV_MESON) \
+	$(RUN) \
 	   _PYTHON_HOST_PLATFORM="$(TC_TARGET)" \
 	   PATH=$${PATH} \
-	   $$(which cross-python) -m build -w -n -x . \
+	   $$(which cross-python) -m build -w -n -x $(MESON_BASE_DIR) \
 	   $(foreach arg,$(CONFIGURE_ARGS),-Csetup-args="$(arg)" ) \
 	   $(foreach arg,$(INSTALL_ARGS),-Cinstall-args="$(arg)" ) \
-	   -Cbuilddir="$(MESON_BUILD_DIR)" \
+	   -Cbuilddir="$(BUILD_DIR)" \
 	   --outdir $(WHEELHOUSE) \
 	   --verbose ; \
-	} > >(tee --append $(WHEEL_LOG)) 2>&1 ; [ $${PIPESTATUS[0]} -eq 0 ] || false
+	$(call RUNLOG_END,$(WHEEL_LOG))
 
 .PHONY: install_meson_python_wheel
 
 install_meson_python_wheel: SHELL:=/bin/bash
 install_meson_python_wheel:
-	@set -o pipefail; { \
-	$(MSG) $(MAKE) REQUIREMENT=\"$(or $(PKG_REAL_NAME),$(PKG_NAME))==$(PKG_VERS)\" \
+	@$(MSG) $(MAKE) REQUIREMENT=\"$(or $(PKG_REAL_NAME),$(PKG_NAME))==$(PKG_VERS)\" \
 	               WHEEL_NAME=\"$(or $(PKG_REAL_NAME),$(PKG_NAME))\" \
 	               WHEEL_VERSION=\"$(PKG_VERS)\" \
 	               WHEEL_TYPE=\"cross\" \
@@ -114,19 +127,18 @@ install_meson_python_wheel:
 	                   WHEEL_VERSION="$(PKG_VERS)" \
 	                   WHEEL_TYPE="cross" \
 	                   --no-print-directory \
-	                   wheel_install ; \
-	} > >(tee --append $(WHEEL_LOG)) 2>&1 ; [ $${PIPESTATUS[0]} -eq 0 ] || false
+	                   wheel_install
 
 ###
 
 # Use crossenv
-include ../../mk/spksrc.crossenv.mk
+include ../../mk/spksrc.python-crossenv.mk
 
 ## python wheel specific configurations
-include ../../mk/spksrc.wheel-env.mk
+include ../../mk/spksrc.wheel/env.mk
 
 ## install wheel specific routines
-include ../../mk/spksrc.wheel-install.mk
+include ../../mk/spksrc.wheel/install.mk
 
 ###
 

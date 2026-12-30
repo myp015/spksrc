@@ -1,6 +1,10 @@
-### Python module rules
-#   Invoke make to (cross-) compile a python extension module. 
+###############################################################################
+# spksrc.python-module.mk
+#
+# Invoke make to (cross-) compile a python extension module.
 # You can do some customization through python-cc.mk
+#
+###############################################################################
 
 # Python module targets
 ifeq ($(strip $(CONFIGURE_TARGET)),)
@@ -29,7 +33,7 @@ compile_python_module: SHELL:=/bin/bash
 compile_python_module: prepare_crossenv
 	$(foreach e,$(shell cat $(CROSSENV_MODULE_PATH)/build/python-cc.mk),$(eval $(e)))
 	$(eval PYTHONPATH = $(PYTHON_SITE_PACKAGES_NATIVE):$(PYTHON_LIB_NATIVE):$(INSTALL_DIR)$(INSTALL_PREFIX)/$(PYTHON_LIB_DIR)/site-packages/)
-	@set -o pipefail; { \
+	@$(RUNLOG_BEGIN) \
 	. $(CROSSENV) ; \
 	if [ -e "$(CROSSENV)" ] ; then \
 	   export PATH=$${PATH}:$(CROSSENV_PATH)/build/bin ; \
@@ -46,11 +50,11 @@ compile_python_module: prepare_crossenv
 	$(RUN) PYTHONPATH=$(PYTHONPATH) $$(which cross-python) setup.py build_ext \
 	       -I $(STAGING_INSTALL_PREFIX)/include \
 	       -L $(STAGING_INSTALL_PREFIX)/lib $(BUILD_ARGS) ; \
-	} > >(tee --append $(WHEEL_LOG)) 2>&1 ; [ $${PIPESTATUS[0]} -eq 0 ] || false
+	$(call RUNLOG_END,$(WHEEL_LOG))
 
 install_python_module: SHELL:=/bin/bash
 install_python_module:
-	@set -o pipefail; { \
+	@$(RUNLOG_BEGIN) \
 	. $(CROSSENV) ; \
 	export PATH=$${PATH}:$(CROSSENV_PATH)/build/bin ; \
 	$(MSG) PYTHONPATH=$(PYTHONPATH) $$(which cross-python) setup.py install \
@@ -59,11 +63,11 @@ install_python_module:
 	$(RUN) PYTHONPATH=$(PYTHONPATH) $$(which cross-python) setup.py install \
 	       --root $(INSTALL_DIR) \
 	       --prefix $(INSTALL_PREFIX) $(INSTALL_ARGS) ; \
-	} > >(tee --append $(WHEEL_LOG)) 2>&1 ; [ $${PIPESTATUS[0]} -eq 0 ] || false
+	$(call RUNLOG_END,$(WHEEL_LOG))
 
 fix_shebang_python_module: SHELL:=/bin/bash
 fix_shebang_python_module:
-	@set -o pipefail; { \
+	@$(RUNLOG_BEGIN) \
 	cat PLIST | sed 's/:/ /' | while read type file ; do \
 	  for script in $(INSTALL_DIR)$(INSTALL_PREFIX)/$${file} ; do \
 	    if file $${script} | grep -iq "python script" ; then \
@@ -72,14 +76,14 @@ fix_shebang_python_module:
 	    fi ; \
 	  done ; \
 	done ; \
-	} > >(tee --append $(WHEEL_LOG)) 2>&1 ; [ $${PIPESTATUS[0]} -eq 0 ] || false
+	$(call RUNLOG_END,$(WHEEL_LOG))
 
 all: install fix_shebang_python_module
 
 ###
 
 # Allow generating per-wheel crossenv
-include ../../mk/spksrc.crossenv.mk
+include ../../mk/spksrc.python-crossenv.mk
 
 ## python wheel specific configurations
-include ../../mk/spksrc.wheel-env.mk
+include ../../mk/spksrc.wheel/env.mk
