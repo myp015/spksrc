@@ -2,6 +2,7 @@ NAME = $(PKG_NAME)
 COOKIE_PREFIX = $(PKG_NAME)-
 
 download:
+download-all:
 checksum:
 
 ifneq ($(ARCH),)

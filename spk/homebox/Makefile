@@ -1,6 +1,6 @@
 SPK_NAME = Homebox
 RESOLVE_VERSIONS := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/src/resolve-versions.sh
-RESOLVED_VERSIONS := $(shell sh -c '$(RESOLVE_VERSIONS) 2>/dev/null')
+RESOLVED_VERSIONS := $(shell sh '$(RESOLVE_VERSIONS)' 2>/dev/null)
 LATEST_SPK_VERSION := $(patsubst SPK_VERSION=%,%,$(filter SPK_VERSION=%,$(RESOLVED_VERSIONS)))
 SPK_VERS ?= $(LATEST_SPK_VERSION)
 SPK_REV = 1

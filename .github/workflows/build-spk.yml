@@ -303,5 +303,6 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
+          FTP_KEEP_VERSIONS: ${{ secrets.FTP_KEEP_VERSIONS || '5' }}
           SSPKS_UPDATE_URL: ${{ secrets.SSPKS_UPDATE_URL }}
           SSPKS_UPDATE_TOKEN: ${{ secrets.SSPKS_UPDATE_TOKEN }}

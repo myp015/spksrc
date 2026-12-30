@@ -5,17 +5,75 @@ import ftplib
 import json
 import os
 import posixpath
+import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import defaultdict
 from pathlib import Path
 
 
 DEFAULT_FTP_PORT = 21
 DEFAULT_REMOTE_DIR = "/spk7.ainas.cc/packages"
 DEFAULT_UPDATE_URL = "https://spk7.ainas.cc/?action=upspk7"
+DEFAULT_KEEP_VERSIONS = 5
+SPK_NAME_RE = re.compile(r"^(.+?)_([A-Za-z0-9]+-[0-9.]+)_(.+)\.spk$")
+
+
+def parse_spk_filename(filename: str):
+    m = SPK_NAME_RE.match(filename)
+    if not m:
+        return None
+    return m.group(1), m.group(2), m.group(3)
+
+
+def natural_version_key(version_str: str):
+    tokens = re.findall(r"\d+|[^\d._-]+", version_str)
+    return [(0, int(tok)) if tok.isdigit() else (1, tok.lower()) for tok in tokens]
+
+
+def prune_old_versions(
+    ftp: ftplib.FTP,
+    remote_dir: str,
+    keep_versions: int,
+    protected_names: set[str],
+) -> None:
+    if keep_versions <= 0:
+        print("FTP version pruning disabled (FTP_KEEP_VERSIONS <= 0).")
+        return
+
+    entries = ftp.nlst(remote_dir)
+    groups: dict[tuple[str, str], list[tuple[tuple, str]]] = defaultdict(list)
+    for entry in entries:
+        fname = posixpath.basename(entry)
+        if not fname.endswith(".spk"):
+            continue
+        parsed = parse_spk_filename(fname)
+        if not parsed:
+            continue
+        pkg_name, arch_dsm, version_str = parsed
+        groups[(pkg_name, arch_dsm)].append((natural_version_key(version_str), fname))
+
+    deleted_count = 0
+    for (pkg_name, arch_dsm), items in sorted(groups.items()):
+        items.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        for idx, (_, fname) in enumerate(items):
+            if idx < keep_versions or fname in protected_names:
+                continue
+            remote_path = posixpath.join(remote_dir, fname)
+            try:
+                ftp.delete(remote_path)
+                deleted_count += 1
+                print(
+                    f"Pruned old SPK ({pkg_name} / {arch_dsm}, keep={keep_versions}): {fname}"
+                )
+            except ftplib.error_perm as exc:
+                if not str(exc).startswith("550"):
+                    print(f"::warning::Failed to delete old SPK {fname}: {exc}", file=sys.stderr)
+
+    print(f"Prune summary: keep_versions={keep_versions}, deleted={deleted_count}")
 
 
 def upload_spks_to_ftp(spk_files: list[Path]) -> None:
@@ -25,6 +83,8 @@ def upload_spks_to_ftp(spk_files: list[Path]) -> None:
     port_raw = os.environ.get("FTP_PORT", "").strip()
     port = int(port_raw) if port_raw else DEFAULT_FTP_PORT
     remote_dir = (os.environ.get("FTP_REMOTE_DIR", "").strip() or DEFAULT_REMOTE_DIR).rstrip("/") or "/"
+    keep_raw = os.environ.get("FTP_KEEP_VERSIONS", "").strip()
+    keep_versions = int(keep_raw) if keep_raw else DEFAULT_KEEP_VERSIONS
 
     if not host or not user or not password:
         raise RuntimeError(
@@ -81,6 +141,15 @@ def upload_spks_to_ftp(spk_files: list[Path]) -> None:
 
             if last_err is not None:
                 raise RuntimeError(f"Failed to upload {filename} after 3 attempts: {last_err}")
+
+        if ftp is None:
+            ftp = connect()
+        prune_old_versions(
+            ftp,
+            remote_dir,
+            keep_versions,
+            {p.name for p in spk_files},
+        )
     finally:
         if ftp is not None:
             try:
