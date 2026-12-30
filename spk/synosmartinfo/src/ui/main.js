@@ -467,10 +467,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 const val = nvmeMatch[2].trim();
                 if (Object.prototype.hasOwnProperty.call(NVME_KEY_MAP, key)) {
                     const tbl = ensureTable('nvme_kv', [
+                        { label: 'ID#', cls: 'col-id', num: true },
                         { label: '属性名称', cls: 'col-kv-key' },
                         { label: '数值' },
                     ]);
                     tbl.rows.push([
+                        { html: wrapAnsi(String(tbl.rows.length + 1), prefix, suffix), cls: 'col-id', num: true },
                         { html: wrapAnsi(NVME_KEY_MAP[key], prefix, suffix), cls: 'col-kv-key' },
                         { html: wrapAnsi(val, prefix, suffix) },
                     ]);
