@@ -130,7 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function translateSmartOutput(text) {
         if (!text) return text;
 
-        const attrMap = {
+        const SATA_ATTR_MAP = {
             'Raw_Read_Error_Rate': '读取错误率',
             'Throughput_Performance': '吞吐量性能',
             'Spin_Up_Time': '主轴起转时间',
@@ -145,6 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'Power_Cycle_Count': '通电次数',
             'Soft_Read_Error_Rate': '软件读取错误率',
             'Current_Helium_Level': '当前氦气水平',
+            'Helium_Level': '氦气水平',
             'Available_Reservd_Space': '可用保留空间',
             'Media_Wearout_Indicator': '介质磨损指标',
             'Program_Fail_Count': '编程失败计数',
@@ -157,7 +158,7 @@ document.addEventListener('DOMContentLoaded', () => {
             'Erase_Fail_Count_Total': '总擦除失败次数',
             'Runtime_Bad_Block': '运行时坏块',
             'End-to-End_Error': '端到端校验错误',
-            'Reported_Uncorrect': '报告的不可纠正错误',
+            'Reported_Uncorrect': '报告不可纠正错误',
             'Command_Timeout': '命令超时计数',
             'High_Fly_Writes': '高飞写入次数',
             'Airflow_Temperature_Cel': '气流温度(°C)',
@@ -171,7 +172,6 @@ document.addEventListener('DOMContentLoaded', () => {
             'Offline_Uncorrectable': '脱机不可纠正扇区',
             'UDMA_CRC_Error_Count': 'UDMA CRC 校验错误',
             'Multi_Zone_Error_Rate': '多区域写入错误率',
-            'Soft_Read_Error_Rate': '软件读取错误率',
             'Head_Flying_Hours': '磁头飞行小时数',
             'Total_LBAs_Written': '累计写入 LBA',
             'Total_LBAs_Read': '累计读取 LBA',
@@ -181,7 +181,11 @@ document.addEventListener('DOMContentLoaded', () => {
             'Write_Error_Rate': '写入错误率',
             'Helium_Condition_Lower': '氦气状态下限',
             'Helium_Condition_Upper': '氦气状态上限',
+        };
+
+        const NVME_KEY_MAP = {
             'Critical Warning': '严重告警',
+            'Temperature': '温度',
             'Available Spare': '可用备用空间',
             'Available Spare Threshold': '可用备用空间阈值',
             'Percentage Used': '已用寿命百分比',
@@ -199,7 +203,6 @@ document.addEventListener('DOMContentLoaded', () => {
             'Critical Comp. Temperature Time': '严重复合温度时间',
             'Temperature Sensor 1': '温度传感器 1',
             'Temperature Sensor 2': '温度传感器 2',
-            'Temperature': '温度',
             'critical_warning': '严重告警',
             'temperature': '温度',
             'available_spare': '可用备用空间',
@@ -214,49 +217,145 @@ document.addEventListener('DOMContentLoaded', () => {
             'power_on_hours': '通电小时数',
             'unsafe_shutdowns': '异常断电次数',
             'media_errors': '介质错误次数',
-            'num_err_log_entries': '错误日志条目数'
+            'num_err_log_entries': '错误日志条目数',
         };
 
-        let out = text
-            .replace(/Using smartctl\s+/g, '使用 smartctl ')
-            .replace(/Using options:/g, '使用选项：')
-            .replace(/There is a newer version of this script available\./g, '检测到有更新版本的脚本可用。')
-            .replace(/Current version:/g, '当前版本：')
-            .replace(/Latest version:/g, '最新版本：')
-            .replace(/SMART overall-health self-assessment test result:/g, 'SMART 整体健康自检结果：')
-            .replace(/SMART Health Status:/g, 'SMART 健康状态：')
-            .replace(/\bPASSED\b/g, '通过')
-            .replace(/\bFAILED\b/g, '失败')
-            .replace(/No drives have increased important SMART attributes/g, '所有硬盘的关键 SMART 属性均无增长')
-            .replace(/The above drives have important SMART attributes greater than zero/g, '以上硬盘存在大于 0 的关键 SMART 属性')
-            .replace(/Increased by (\d+)/g, '增加 $1')
-            .replace(/Decreased by (\d+)/g, '减少 $1')
-            .replace(/No SCSI attributes found in expected format/g, '未找到预期格式的 SCSI 属性')
-            .replace(/Duration:\s*(\d+)m\s*(\d+)s/g, '耗时：$1 分 $2 秒')
-            .replace(/Duration:\s*(\d+)\s*seconds/g, '耗时：$1 秒')
-            .replace(/\bFinished\b/g, '扫描完成')
-            .replace(/Drive (.+?) (\d+)% done\./g, '硬盘 $1 已完成 $2%。')
-            .replace(/Drive (.+?) (\S+) remaining, (\S+) hours elapsed\./g, '硬盘 $1 剩余 $2，已运行 $3 小时。')
-            .replace(/Usage:/g, '用法：')
-            .replace(/Options:/g, '选项：')
-            .replace(/Show all SMART attributes/g, '显示全部 SMART 属性')
-            .replace(/Show usage options/g, '显示命令行用法')
-            .replace(/Show script version/g, '显示脚本版本')
-            .replace(/\bATTRIBUTE_NAME\b/g, '属性名称')
-            .replace(/\bRAW_VALUE\b/g, '原始值')
-            .replace(/\bWHEN_FAILED\b/g, '故障状态')
-            .replace(/\bVALUE\b/g, '当前值')
-            .replace(/\bWORST\b/g, '最差值')
-            .replace(/\bTHRESH\b/g, '阈值')
-            .replace(/\bTYPE\b/g, '类型')
-            .replace(/\bUPDATED\b/g, '更新方式');
-
-        const keys = Object.keys(attrMap).sort((a, b) => b.length - a.length);
-        for (const key of keys) {
-            const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            out = out.replace(new RegExp(escaped, 'g'), `${key}(${attrMap[key]})`);
+        const ANSI_RE = /\x1b\[[0-9;]*m/g;
+        function stripAnsi(s) {
+            return s.replace(ANSI_RE, '');
         }
-        return out;
+        function displayWidth(s) {
+            const plain = stripAnsi(s);
+            let w = 0;
+            for (const ch of plain) {
+                const cp = ch.codePointAt(0);
+                if (
+                    (cp >= 0x1100 && cp <= 0x115f) ||
+                    (cp >= 0x2e80 && cp <= 0x9fff) ||
+                    (cp >= 0xac00 && cp <= 0xd7af) ||
+                    (cp >= 0xf900 && cp <= 0xfaff) ||
+                    (cp >= 0xfe10 && cp <= 0xfe6f) ||
+                    (cp >= 0xff00 && cp <= 0xff60) ||
+                    (cp >= 0xffe0 && cp <= 0xffe6)
+                ) {
+                    w += 2;
+                } else {
+                    w += 1;
+                }
+            }
+            return w;
+        }
+        function padEndDisplay(s, targetWidth) {
+            const pad = Math.max(0, targetWidth - displayWidth(s));
+            return s + ' '.repeat(pad);
+        }
+        function padStartDisplay(s, targetWidth) {
+            const pad = Math.max(0, targetWidth - displayWidth(s));
+            return ' '.repeat(pad) + s;
+        }
+        function unwrapAnsi(line) {
+            const m = line.match(/^((?:\x1b\[[0-9;]*m)*)([\s\S]*?)((?:\x1b\[[0-9;]*m)*)$/);
+            return m ? { prefix: m[1], body: m[2], suffix: m[3] } : { prefix: '', body: line, suffix: '' };
+        }
+        function translateGeneral(line) {
+            return line
+                .replace(/Using smartctl\s+/g, '使用 smartctl ')
+                .replace(/Using options:/g, '使用选项：')
+                .replace(/There is a newer version of this script available\./g, '检测到有更新版本的脚本可用。')
+                .replace(/Current version:/g, '当前版本：')
+                .replace(/Latest version:/g, '最新版本：')
+                .replace(/SMART overall-health self-assessment test result:/g, 'SMART 整体健康自检结果：')
+                .replace(/SMART Health Status:/g, 'SMART 健康状态：')
+                .replace(/SMART Error Counter Log:/g, 'SMART 错误计数日志：')
+                .replace(/No Errors Logged/g, '无错误记录')
+                .replace(/PASSED/g, '通过')
+                .replace(/FAILED/g, '失败')
+                .replace(/No drives have increased important SMART attributes/g, '所有硬盘的关键 SMART 属性均无增长')
+                .replace(/The above drives have important SMART attributes greater than zero/g, '以上硬盘存在大于 0 的关键 SMART 属性')
+                .replace(/Increased by (\d+)/g, '增加 $1')
+                .replace(/Decreased by (\d+)/g, '减少 $1')
+                .replace(/No SCSI attributes found in expected format/g, '未找到预期格式的 SCSI 属性')
+                .replace(/Duration:\s*(\d+)m\s*(\d+)s/g, '耗时：$1 分 $2 秒')
+                .replace(/Duration:\s*(\d+)\s*seconds/g, '耗时：$1 秒')
+                .replace(/\bFinished\b/g, '扫描完成')
+                .replace(/M\.2 Drive (\d+)/g, 'M.2 硬盘 $1')
+                .replace(/Drive (\d+)/g, '硬盘 $1')
+                .replace(/(\d+)% done\./g, '已完成 $1%。')
+                .replace(/(\S+) remaining, (\S+) hours elapsed\./g, '剩余 $1，已运行 $2 小时。')
+                .replace(/Usage:/g, '用法：')
+                .replace(/Options:/g, '选项：')
+                .replace(/Show all SMART attributes/g, '显示全部 SMART 属性')
+                .replace(/Show usage options/g, '显示命令行用法')
+                .replace(/Show script version/g, '显示脚本版本');
+        }
+
+        return text
+            .split('\n')
+            .map(rawLine => {
+                const { prefix, body, suffix } = unwrapAnsi(rawLine);
+                const plain = stripAnsi(body);
+
+                // 1) SATA/SAS 表头行
+                if (/^\s*ID#\s+ATTRIBUTE_NAME\b/.test(plain)) {
+                    const hdr =
+                        padEndDisplay('ID#', 5) +
+                        padEndDisplay('属性名称', 24) +
+                        padEndDisplay('标志', 10) +
+                        padStartDisplay('当前值', 8) +
+                        padStartDisplay('最差值', 8) +
+                        padStartDisplay('阈值', 8) +
+                        padStartDisplay('故障', 6) +
+                        '  原始值';
+                    return prefix + hdr + suffix;
+                }
+
+                // 2) SCSI 简表头行
+                if (/^\s*ID#\s+ATTRIBUTE_NAME\s+RAW_VALUE\b/.test(plain)) {
+                    const hdr =
+                        padEndDisplay('ID#', 5) +
+                        padEndDisplay('属性名称', 28) +
+                        '原始值';
+                    return prefix + hdr + suffix;
+                }
+
+                // 3) SATA 数据行（8 列）
+                const sataMatch = plain.match(
+                    /^\s*(\d+)\s+([A-Za-z0-9_-]+)\s+([A-Za-z0-9_-]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/
+                );
+                if (sataMatch) {
+                    const [, id, attr, flags, val, worst, thresh, fail, rawVal] = sataMatch;
+                    const zhName = SATA_ATTR_MAP[attr] || attr;
+                    const zhRaw = rawVal
+                        .replace(/\bAverage\b/g, '平均')
+                        .replace(/\bMin\/Max\b/g, '最低/最高');
+                    const row =
+                        padEndDisplay(id, 5) +
+                        padEndDisplay(zhName, 24) +
+                        padEndDisplay(flags, 10) +
+                        padStartDisplay(val, 8) +
+                        padStartDisplay(worst, 8) +
+                        padStartDisplay(thresh, 8) +
+                        padStartDisplay(fail, 6) +
+                        '  ' +
+                        zhRaw;
+                    return prefix + row + suffix;
+                }
+
+                // 4) NVMe 键值行（key : value）
+                const nvmeMatch = plain.match(/^\s*([A-Za-z0-9_ .-]+?)\s*:\s*(.+)$/);
+                if (nvmeMatch) {
+                    const key = nvmeMatch[1].trim();
+                    const val = nvmeMatch[2].trim();
+                    if (Object.prototype.hasOwnProperty.call(NVME_KEY_MAP, key)) {
+                        const row = padEndDisplay(NVME_KEY_MAP[key], 24) + ' : ' + val;
+                        return prefix + row + suffix;
+                    }
+                }
+
+                // 5) 其他通用文本（保留原有 ANSI 颜色包裹）
+                return translateGeneral(rawLine);
+            })
+            .join('\n');
     }
 
     // 点击开始检测：转换 ANSI 颜色与中文输出
