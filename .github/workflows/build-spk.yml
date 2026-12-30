@@ -22,6 +22,7 @@ on:
           - cliproxy
           - ddns-go
           - frpc
+          - homebox
           - synosmartinfo
       version:
         description: 'Pin version when building a single package (leave empty for latest release)'

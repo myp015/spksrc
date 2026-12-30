@@ -1,0 +1,13 @@
+{
+    ".url": {
+        "SYNO.SDS.Homebox.Application": {
+            "title": "Homebox",
+            "desc": "家庭网络工具箱",
+            "icon": "images/icon_{0}.png",
+            "type": "url",
+            "protocol": "http",
+            "port": "3300",
+            "allUsers": false
+        }
+    }
+}
