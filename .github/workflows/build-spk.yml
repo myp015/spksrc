@@ -243,6 +243,7 @@ jobs:
         with:
           entrypoint: ./.github/actions/build.sh
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ARCH_PACKAGES: ${{ needs.prepare.outputs.arch_packages }}
           NOARCH_PACKAGES: ${{ needs.prepare.outputs.noarch_packages }}
           PACKAGE_TO_PUBLISH: ${{ steps.version.outputs.PACKAGE_TO_PUBLISH }}

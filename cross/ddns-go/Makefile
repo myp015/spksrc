@@ -37,9 +37,26 @@ INSTALL_TARGET = ddns-go_install
 
 include ../../mk/spksrc.cross-go.mk
 
+NODE_VERS = 22.14.0
+NODE_TAR = $(DISTRIB_DIR)/node-v$(NODE_VERS)-linux-x64.tar.xz
+NODE_DIR = $(WORK_DIR)/node-v$(NODE_VERS)-linux-x64
+
 .PHONY: ddns-go_compile_target
 ddns-go_compile_target:
-	@$(RUN) $(MAKE) VERSION=v$(PKG_VERS) BUILD_TIME="$$(date -u +'%Y-%m-%dT%H:%M:%SZ')" build
+	@if [ -f "$(WORK_DIR)/$(PKG_DIR)/frontend/package.json" ] && ! command -v npm >/dev/null 2>&1; then \
+		if [ ! -f "$(NODE_TAR)" ]; then \
+			$(MSG) "- Download Node.js v$(NODE_VERS) for ddns-go frontend build"; \
+			mkdir -p "$(DISTRIB_DIR)"; \
+			curl -fsSL --retry 3 --retry-delay 1 "https://nodejs.org/dist/v$(NODE_VERS)/node-v$(NODE_VERS)-linux-x64.tar.xz" -o "$(NODE_TAR).tmp" && mv "$(NODE_TAR).tmp" "$(NODE_TAR)"; \
+		fi; \
+		if [ ! -x "$(NODE_DIR)/bin/npm" ]; then \
+			$(MSG) "- Extract Node.js v$(NODE_VERS)"; \
+			tar -xJf "$(NODE_TAR)" -C "$(WORK_DIR)"; \
+		fi; \
+		cd "$(WORK_DIR)/$(PKG_DIR)" && env $(ENV) PATH="$(NODE_DIR)/bin:$$PATH" $(MAKE) VERSION=v$(PKG_VERS) BUILD_TIME="$$(date -u +'%Y-%m-%dT%H:%M:%SZ')" build; \
+	else \
+		$(RUN) $(MAKE) VERSION=v$(PKG_VERS) BUILD_TIME="$$(date -u +'%Y-%m-%dT%H:%M:%SZ')" build; \
+	fi
 
 .PHONY: ddns-go_install
 ddns-go_install:

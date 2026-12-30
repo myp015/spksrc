@@ -29,10 +29,18 @@ REPO="jeessy2/ddns-go"
 fetch_latest() {
   _out=""
   if command -v curl >/dev/null 2>&1; then
-    _out="$(curl -fsSL --retry 3 --retry-delay 1 --max-time 20 \
-      "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
-      | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-      | head -n1)"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      _out="$(curl -fsSL --retry 3 --retry-delay 1 --max-time 20 \
+        -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+        "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -n1)"
+    else
+      _out="$(curl -fsSL --retry 3 --retry-delay 1 --max-time 20 \
+        "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -n1)"
+    fi
   fi
   printf '%s' "$_out"
 }
