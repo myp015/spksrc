@@ -23,7 +23,9 @@ on:
           - ddns-go
           - frpc
           - homebox
+          - qbittorrent
           - synosmartinfo
+          - transmission
       version:
         description: 'Pin version when building a single package (leave empty for latest release)'
         required: false
