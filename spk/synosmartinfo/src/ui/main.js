@@ -324,9 +324,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 .replace(/(\d+)% done\./g, '已完成 $1%。')
                 .replace(/(\S+) remaining, (\S+) hours elapsed\./g, '剩余 $1，已运行 $2 小时。')
                 .replace(/Usage:/g, '用法：')
+                .replace(/\[options\]/g, '[选项]')
                 .replace(/Options:/g, '选项：')
                 .replace(/Show all SMART attributes/g, '显示全部 SMART 属性')
+                .replace(/Disable colored text in output scheduler emails/g, '在计划任务邮件输出中禁用彩色文本')
+                .replace(/Only show important attributes that have increased/g, '仅显示数值增长的关键 SMART 属性')
+                .replace(/Update the script to the latest version/g, '将脚本更新到最新版本')
+                .replace(/Show this help message/g, '显示此帮助信息')
                 .replace(/Show usage options/g, '显示命令行用法')
+                .replace(/Show the script version/g, '显示脚本版本')
                 .replace(/Show script version/g, '显示脚本版本');
         }
 
