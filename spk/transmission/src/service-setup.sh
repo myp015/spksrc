@@ -2,6 +2,11 @@
 CFG_FILE="${SYNOPKG_PKGVAR}/settings.json"
 TRANSMISSION="${SYNOPKG_PKGDEST}/bin/transmission-daemon"
 export TMP_DIR="${SYNOPKG_PKGTMP}"
+if [ -d "${SYNOPKG_PKGDEST}/share/transmission/public_html" ]; then
+    export TRANSMISSION_WEB_HOME="${SYNOPKG_PKGDEST}/share/transmission/public_html"
+elif [ -d "${SYNOPKG_PKGDEST}/share/transmission/web" ]; then
+    export TRANSMISSION_WEB_HOME="${SYNOPKG_PKGDEST}/share/transmission/web"
+fi
 
 SERVICE_COMMAND="${TRANSMISSION} --config-dir ${SYNOPKG_PKGVAR} --pid-file ${PID_FILE} --logfile ${LOG_FILE}"
 

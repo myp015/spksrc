@@ -24,6 +24,7 @@ on:
           - frpc
           - git
           - homebox
+          - python314
           - qbittorrent
           - synosmartinfo
           - transmission
