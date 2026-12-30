@@ -14,7 +14,9 @@ UNSUPPORTED_ARCHS = $(ARMv5_ARCHS)
 # not supported by go:
 UNSUPPORTED_ARCHS += $(PPC_ARCHS)
 
-MAINTAINER = GrandDuke1106
+MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
+DISABLE_GITHUB_MAINTAINER = 1
 DESCRIPTION = Automatically obtain your public IPv4 or IPv6 address and resolve it to the corresponding domain name service. Supported domain service providers are: Aliyun, Aliyun ESA, Tencent, Dnspod, Cloudflare, Huawei, Callback, Baidu, Porkbun, GoDaddy, Namecheap, NameSilo, Name.com, Dynadot, DNSLA, Nowcn, Eranet, Gcore, IBM NS1 Connect.
 DISPLAY_NAME = ddns-go
 CHANGELOG = "1. Auto-fetch latest version from GitHub (override with SPK_VERS=<version>)."

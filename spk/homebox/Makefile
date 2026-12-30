@@ -8,8 +8,8 @@ SPK_ICON = src/homebox.png
 
 UNSUPPORTED_ARCHS = $(ARMv5_ARCHS) $(ARMv7_ARCHS) $(ARMv7L_ARCHS) $(PPC_ARCHS) $(i686_ARCHS)
 
-MAINTAINER = XGHeaven
-MAINTAINER_URL = https://github.com/XGHeaven/homebox
+MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
 DISABLE_GITHUB_MAINTAINER = 1
 DISPLAY_NAME = Homebox
 DESCRIPTION = 家庭网络工具箱，主要用于组建家庭局域网时的一些调试、检测、压测工具。

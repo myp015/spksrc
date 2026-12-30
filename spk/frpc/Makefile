@@ -15,6 +15,8 @@ UNSUPPORTED_ARCHS = $(ARMv5_ARCHS)
 UNSUPPORTED_ARCHS += $(PPC_ARCHS)
 
 MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
+DISABLE_GITHUB_MAINTAINER = 1
 DESCRIPTION = frp client for exposing local services to the Internet through a remote frp server.
 DISPLAY_NAME = frpc
 CHANGELOG = "1. Auto-fetch latest version from GitHub (override with SPK_VERS=<version>)."

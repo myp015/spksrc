@@ -9,7 +9,8 @@ SPK_DEPENDS = python314
 REQUIRED_MIN_DSM = 6.0
 REQUIRED_MIN_SRM = 1.3
 
-MAINTAINER = SynoCommunity
+MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
 DISABLE_GITHUB_MAINTAINER = 1
 DESCRIPTION = qBittorrent is a cross-platform free and open-source BitTorrent client with a feature-rich web interface for remote access.
 STARTABLE = yes

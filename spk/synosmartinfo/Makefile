@@ -6,8 +6,8 @@ LICENSE_FILE = src/LICENSE
 
 REQUIRED_MIN_DSM = 7.0
 
-MAINTAINER = PeterSuh-Q3
-MAINTAINER_URL = https://github.com/PeterSuh-Q3
+MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
 DISABLE_GITHUB_MAINTAINER = 1
 DISPLAY_NAME = 群晖 SMART 信息
 DESCRIPTION = 群晖 DSM 硬盘 S.M.A.R.T. 健康监控浮动面板工具（基于 007revad 脚本与 PeterSuh-Q3/SynoSmartInfo 汉化整合）。

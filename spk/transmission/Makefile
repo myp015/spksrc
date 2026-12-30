@@ -7,7 +7,8 @@ DEPENDS = cross/transmission
 
 REQUIRED_MIN_DSM = 7.0
 
-MAINTAINER = SynoCommunity
+MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
 DISABLE_GITHUB_MAINTAINER = 1
 DESCRIPTION = Transmission is an easy and fast BitTorrent client. You can control it remotely with its web interface or dedicated applications.
 DESCRIPTION_FRE = Transmission est un client BitTorrent simple et rapide. Vous pouvez le contrôler à distance grâce à son interface web ou des applications dédiées.

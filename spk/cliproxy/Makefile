@@ -15,6 +15,8 @@ UNSUPPORTED_ARCHS = $(ARMv5_ARCHS)
 UNSUPPORTED_ARCHS += $(PPC_ARCHS)
 
 MAINTAINER = myp015
+MAINTAINER_URL = https://github.com/myp015
+DISABLE_GITHUB_MAINTAINER = 1
 DESCRIPTION = OpenAI/Gemini/Claude/Codex compatible proxy API server for CLI tools. 管理后台默认密码: 123456.
 DISPLAY_NAME = CLIProxyAPI
 CHANGELOG = "1. Follow upstream CLIProxyAPI v8 (latest resolved at build time; v8.0.64 at release). 2. Build with Go 1.26.10. 3. Keep DSM .url shortcut opening /management.html and ADMIN_URL=/management.html. 4. Plugins are compiled out (CGO_ENABLED=0)."
