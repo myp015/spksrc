@@ -53,7 +53,7 @@ ddns-go_compile_target:
 			$(MSG) "- Extract Node.js v$(NODE_VERS)"; \
 			tar -xJf "$(NODE_TAR)" -C "$(WORK_DIR)"; \
 		fi; \
-		cd "$(WORK_DIR)/$(PKG_DIR)" && env $(ENV) PATH="$(NODE_DIR)/bin:$$PATH" $(MAKE) VERSION=v$(PKG_VERS) BUILD_TIME="$$(date -u +'%Y-%m-%dT%H:%M:%SZ')" build; \
+		$(RUN) sh -c 'PATH="$(NODE_DIR)/bin:$$PATH" $(MAKE) VERSION=v$(PKG_VERS) BUILD_TIME="$$(date -u +"%Y-%m-%dT%H:%M:%SZ")" build'; \
 	else \
 		$(RUN) $(MAKE) VERSION=v$(PKG_VERS) BUILD_TIME="$$(date -u +'%Y-%m-%dT%H:%M:%SZ')" build; \
 	fi
