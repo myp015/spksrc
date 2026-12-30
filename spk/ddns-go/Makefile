@@ -5,7 +5,7 @@ RESOLVE_VERSIONS := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/src/resolve-v
 RESOLVED_VERSIONS := $(shell sh -c '$(RESOLVE_VERSIONS) 2>/dev/null')
 LATEST_SPK_VERSION := $(patsubst SPK_VERSION=%,%,$(filter SPK_VERSION=%,$(RESOLVED_VERSIONS)))
 SPK_VERS ?= $(LATEST_SPK_VERSION)
-SPK_REV = 1
+SPK_REV = 2
 SPK_ICON = src/ddns-go.png
 
 DEPENDS = cross/ddns-go
