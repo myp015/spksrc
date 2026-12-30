@@ -123,8 +123,8 @@
             border: 1px solid #cce6ff;
         }
         .output {
-            white-space: pre; /* 保持等宽表格列对齐 */
-            font-family: "Cascadia Mono", "Consolas", "NSimSun", "SimSun", "Courier New", monospace;
+            white-space: normal;
+            font-family: "Cascadia Mono", "Consolas", "PingFang SC", "Microsoft YaHei", monospace;
             font-size: 13px;
             line-height: 1.5;
             padding: 15px;
@@ -133,6 +133,54 @@
             background: #fafafa;
             min-height: 300px;
             overflow: auto;
+        }
+        .smart-line {
+            white-space: pre-wrap;
+            line-height: 1.65;
+            min-height: 1.2em;
+        }
+        .smart-table {
+            border-collapse: collapse;
+            margin: 8px 0 14px 0;
+            font-size: 13px;
+            width: auto;
+            min-width: 560px;
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 4px;
+        }
+        .smart-table th,
+        .smart-table td {
+            padding: 5px 12px;
+            text-align: left;
+            border-bottom: 1px solid #f0f2f5;
+            white-space: nowrap;
+        }
+        .smart-table thead th {
+            background: #f3f6fa;
+            color: #1f2937;
+            font-weight: 600;
+            border-bottom: 1px solid #d1d5db;
+        }
+        .smart-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+        .smart-table tbody tr:hover {
+            background: #f8fafc;
+        }
+        .smart-table th.num,
+        .smart-table td.num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .smart-table .col-id {
+            width: 52px;
+        }
+        .smart-table .col-attr {
+            min-width: 190px;
+        }
+        .smart-table .col-kv-key {
+            width: 220px;
         }        
         pre {
             white-space: pre-wrap;

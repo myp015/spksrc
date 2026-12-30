@@ -127,10 +127,10 @@ document.addEventListener('DOMContentLoaded', () => {
         `;
     }
 
-    function translateSmartOutput(text) {
-        if (!text) return text;
+    function renderSmartOutputHtml(text, ansiUp) {
+        if (!text) return '';
 
-        const SATA_ATTR_MAP = {
+        const ATTR_MAP = {
             'Raw_Read_Error_Rate': '读取错误率',
             'Throughput_Performance': '吞吐量性能',
             'Spin_Up_Time': '主轴起转时间',
@@ -181,6 +181,21 @@ document.addEventListener('DOMContentLoaded', () => {
             'Write_Error_Rate': '写入错误率',
             'Helium_Condition_Lower': '氦气状态下限',
             'Helium_Condition_Upper': '氦气状态上限',
+            // NVMe Title_Case_With_Underscores (默认模式)
+            'Critical_Warning': '严重告警',
+            'Temperature': '温度',
+            'Available_Spare': '可用备用空间',
+            'Available_Spare_Threshold': '可用备用空间阈值',
+            'Percentage_Used': '已用寿命百分比',
+            'Data_Units_Read': '读取数据单元',
+            'Data_Units_Written': '写入数据单元',
+            'Host_Read_Commands': '主机读命令数',
+            'Host_Write_Commands': '主机写命令数',
+            'Controller_Busy_Time': '控制器忙时间',
+            'Power_Cycles': '通电次数',
+            'Unsafe_Shutdowns': '异常断电次数',
+            'Media_Errors': '介质错误次数',
+            'Num_Err_Log_Entries': '错误日志条目数',
         };
 
         const NVME_KEY_MAP = {
@@ -221,42 +236,68 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         const ANSI_RE = /\x1b\[[0-9;]*m/g;
+        const ANSI_SPLIT_RE = /(\x1b\[[0-9;]*m)/g;
+
         function stripAnsi(s) {
             return s.replace(ANSI_RE, '');
         }
-        function displayWidth(s) {
-            const plain = stripAnsi(s);
-            let w = 0;
-            for (const ch of plain) {
-                const cp = ch.codePointAt(0);
-                if (
-                    (cp >= 0x1100 && cp <= 0x115f) ||
-                    (cp >= 0x2e80 && cp <= 0x9fff) ||
-                    (cp >= 0xac00 && cp <= 0xd7af) ||
-                    (cp >= 0xf900 && cp <= 0xfaff) ||
-                    (cp >= 0xfe10 && cp <= 0xfe6f) ||
-                    (cp >= 0xff00 && cp <= 0xff60) ||
-                    (cp >= 0xffe0 && cp <= 0xffe6)
-                ) {
-                    w += 2;
-                } else {
-                    w += 1;
-                }
-            }
-            return w;
-        }
-        function padEndDisplay(s, targetWidth) {
-            const pad = Math.max(0, targetWidth - displayWidth(s));
-            return s + ' '.repeat(pad);
-        }
-        function padStartDisplay(s, targetWidth) {
-            const pad = Math.max(0, targetWidth - displayWidth(s));
-            return ' '.repeat(pad) + s;
-        }
+
         function unwrapAnsi(line) {
             const m = line.match(/^((?:\x1b\[[0-9;]*m)*)([\s\S]*?)((?:\x1b\[[0-9;]*m)*)$/);
             return m ? { prefix: m[1], body: m[2], suffix: m[3] } : { prefix: '', body: line, suffix: '' };
         }
+
+        function wrapAnsi(str, prefix, suffix) {
+            return ansiUp.ansi_to_html((prefix || '') + str + (suffix || ''));
+        }
+
+        // 保留行内局部 ANSI 颜色（如默认模式中属性名蓝字、错误数红字），按空白分词
+        function tokenizeWithAnsi(line) {
+            const tokens = [];
+            let activeColor = '';
+            let tokenColor = '';
+            let currentRaw = '';
+            let currentPlain = '';
+
+            function flush() {
+                if (currentPlain.length > 0) {
+                    const endReset = tokenColor && !currentRaw.endsWith('\x1b[0m') ? '\x1b[0m' : '';
+                    tokens.push({
+                        plain: currentPlain,
+                        raw: tokenColor + currentRaw + endReset,
+                    });
+                    tokenColor = '';
+                    currentRaw = '';
+                    currentPlain = '';
+                }
+            }
+
+            const parts = line.split(ANSI_SPLIT_RE);
+            for (const part of parts) {
+                if (!part) continue;
+                if (/^\x1b\[[0-9;]*m$/.test(part)) {
+                    if (part === '\x1b[0m' || part === '\x1b[m') {
+                        activeColor = '';
+                    } else {
+                        activeColor = part;
+                    }
+                    if (currentPlain.length > 0) currentRaw += part;
+                } else {
+                    for (const ch of part) {
+                        if (ch === ' ' || ch === '\t') {
+                            flush();
+                        } else {
+                            if (currentPlain.length === 0) tokenColor = activeColor;
+                            currentPlain += ch;
+                            currentRaw += ch;
+                        }
+                    }
+                }
+            }
+            flush();
+            return tokens;
+        }
+
         function translateGeneral(line) {
             return line
                 .replace(/Using smartctl\s+/g, '使用 smartctl ')
@@ -289,76 +330,165 @@ document.addEventListener('DOMContentLoaded', () => {
                 .replace(/Show script version/g, '显示脚本版本');
         }
 
-        return text
-            .split('\n')
-            .map(rawLine => {
-                const { prefix, body, suffix } = unwrapAnsi(rawLine);
-                const plain = stripAnsi(body);
+        function translateRawValue(val) {
+            return val
+                .replace(/\bAverage\b/g, '平均')
+                .replace(/\bMin\/Max\b/g, '最低/最高');
+        }
 
-                // 1) SATA/SAS 表头行
-                if (/^\s*ID#\s+ATTRIBUTE_NAME\b/.test(plain)) {
-                    const hdr =
-                        padEndDisplay('ID#', 5) +
-                        padEndDisplay('属性名称', 24) +
-                        padEndDisplay('标志', 10) +
-                        padStartDisplay('当前值', 8) +
-                        padStartDisplay('最差值', 8) +
-                        padStartDisplay('阈值', 8) +
-                        padStartDisplay('故障', 6) +
-                        '  原始值';
-                    return prefix + hdr + suffix;
+        const blocks = [];
+        let currentTable = null;
+
+        function flushTable() {
+            if (!currentTable) return;
+            const t = currentTable;
+            let html = '<table class="smart-table">';
+            if (t.headers && t.headers.length > 0) {
+                html += '<thead><tr>';
+                t.headers.forEach(h => {
+                    const cls = [h.cls || '', h.num ? 'num' : ''].filter(Boolean).join(' ');
+                    html += `<th${cls ? ` class="${cls}"` : ''}>${h.label}</th>`;
+                });
+                html += '</tr></thead>';
+            }
+            html += '<tbody>';
+            for (const row of t.rows) {
+                html += '<tr>';
+                row.forEach(cell => {
+                    const cls = [cell.cls || '', cell.num ? 'num' : ''].filter(Boolean).join(' ');
+                    html += `<td${cls ? ` class="${cls}"` : ''}>${cell.html}</td>`;
+                });
+                html += '</tr>';
+            }
+            html += '</tbody></table>';
+            blocks.push(html);
+            currentTable = null;
+        }
+
+        function ensureTable(kind, headers) {
+            if (!currentTable || currentTable.kind !== kind) {
+                flushTable();
+                currentTable = { kind, headers, rows: [] };
+            }
+            return currentTable;
+        }
+
+        for (const rawLine of text.split('\n')) {
+            const { prefix, body, suffix } = unwrapAnsi(rawLine);
+            const plain = stripAnsi(body);
+
+            // 1) SATA/SAS -a 表头
+            if (/^\s*ID#\s+ATTRIBUTE_NAME\b/.test(plain)) {
+                const isScsiShort = /^\s*ID#\s+ATTRIBUTE_NAME\s+RAW_VALUE\b/.test(plain);
+                if (isScsiShort) {
+                    ensureTable('scsi3', [
+                        { label: 'ID#', cls: 'col-id', num: true },
+                        { label: '属性名称', cls: 'col-attr' },
+                        { label: '原始值' },
+                    ]);
+                } else {
+                    ensureTable('sata8', [
+                        { label: 'ID#', cls: 'col-id', num: true },
+                        { label: '属性名称', cls: 'col-attr' },
+                        { label: '标志' },
+                        { label: '当前值', num: true },
+                        { label: '最差值', num: true },
+                        { label: '阈值', num: true },
+                        { label: '故障', num: true },
+                        { label: '原始值' },
+                    ]);
                 }
+                continue;
+            }
 
-                // 2) SCSI 简表头行
-                if (/^\s*ID#\s+ATTRIBUTE_NAME\s+RAW_VALUE\b/.test(plain)) {
-                    const hdr =
-                        padEndDisplay('ID#', 5) +
-                        padEndDisplay('属性名称', 28) +
-                        '原始值';
-                    return prefix + hdr + suffix;
+            // 2) SATA 8 列数据行 (-a 模式)
+            const sataMatch = plain.match(
+                /^\s*(\d+)\s+([A-Za-z0-9_-]+)\s+([A-Za-z0-9_-]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/
+            );
+            if (sataMatch) {
+                const [, id, attr, flags, val, worst, thresh, fail, rawVal] = sataMatch;
+                const zhName = ATTR_MAP[attr] || attr;
+                const zhRaw = translateRawValue(rawVal);
+                const tbl = ensureTable('sata8', [
+                    { label: 'ID#', cls: 'col-id', num: true },
+                    { label: '属性名称', cls: 'col-attr' },
+                    { label: '标志' },
+                    { label: '当前值', num: true },
+                    { label: '最差值', num: true },
+                    { label: '阈值', num: true },
+                    { label: '故障', num: true },
+                    { label: '原始值' },
+                ]);
+                tbl.rows.push([
+                    { html: wrapAnsi(id, prefix, suffix), cls: 'col-id', num: true },
+                    { html: wrapAnsi(zhName, prefix, suffix), cls: 'col-attr' },
+                    { html: wrapAnsi(flags, prefix, suffix) },
+                    { html: wrapAnsi(val, prefix, suffix), num: true },
+                    { html: wrapAnsi(worst, prefix, suffix), num: true },
+                    { html: wrapAnsi(thresh, prefix, suffix), num: true },
+                    { html: wrapAnsi(fail, prefix, suffix), num: true },
+                    { html: wrapAnsi(zhRaw, prefix, suffix) },
+                ]);
+                continue;
+            }
+
+            // 3) 默认模式 / SCSI 3 列行: "<id> <Attr_Name> <value>"
+            const tokens = tokenizeWithAnsi(rawLine);
+            if (
+                tokens.length >= 3 &&
+                /^\d+$/.test(tokens[0].plain) &&
+                /^[A-Za-z][A-Za-z0-9_-]*$/.test(tokens[1].plain)
+            ) {
+                const idTok = tokens[0];
+                const attrTok = tokens[1];
+                const zhName = ATTR_MAP[attrTok.plain] || attrTok.plain;
+                const attrColored = attrTok.raw.replace(attrTok.plain, zhName);
+                const valHtml = tokens
+                    .slice(2)
+                    .map(t => ansiUp.ansi_to_html(translateRawValue(t.raw)))
+                    .join(' ');
+                const tbl = ensureTable('short3', [
+                    { label: 'ID#', cls: 'col-id', num: true },
+                    { label: '属性名称', cls: 'col-attr' },
+                    { label: '数值' },
+                ]);
+                tbl.rows.push([
+                    { html: ansiUp.ansi_to_html(idTok.raw), cls: 'col-id', num: true },
+                    { html: ansiUp.ansi_to_html(attrColored), cls: 'col-attr' },
+                    { html: valHtml },
+                ]);
+                continue;
+            }
+
+            // 4) NVMe 键值行: "key : value"
+            const nvmeMatch = plain.match(/^\s*([A-Za-z0-9_ .-]+?)\s*:\s*(.+)$/);
+            if (nvmeMatch) {
+                const key = nvmeMatch[1].trim();
+                const val = nvmeMatch[2].trim();
+                if (Object.prototype.hasOwnProperty.call(NVME_KEY_MAP, key)) {
+                    const tbl = ensureTable('nvme_kv', [
+                        { label: '属性名称', cls: 'col-kv-key' },
+                        { label: '数值' },
+                    ]);
+                    tbl.rows.push([
+                        { html: wrapAnsi(NVME_KEY_MAP[key], prefix, suffix), cls: 'col-kv-key' },
+                        { html: wrapAnsi(val, prefix, suffix) },
+                    ]);
+                    continue;
                 }
+            }
 
-                // 3) SATA 数据行（8 列）
-                const sataMatch = plain.match(
-                    /^\s*(\d+)\s+([A-Za-z0-9_-]+)\s+([A-Za-z0-9_-]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/
-                );
-                if (sataMatch) {
-                    const [, id, attr, flags, val, worst, thresh, fail, rawVal] = sataMatch;
-                    const zhName = SATA_ATTR_MAP[attr] || attr;
-                    const zhRaw = rawVal
-                        .replace(/\bAverage\b/g, '平均')
-                        .replace(/\bMin\/Max\b/g, '最低/最高');
-                    const row =
-                        padEndDisplay(id, 5) +
-                        padEndDisplay(zhName, 24) +
-                        padEndDisplay(flags, 10) +
-                        padStartDisplay(val, 8) +
-                        padStartDisplay(worst, 8) +
-                        padStartDisplay(thresh, 8) +
-                        padStartDisplay(fail, 6) +
-                        '  ' +
-                        zhRaw;
-                    return prefix + row + suffix;
-                }
+            // 5) 非表格普通行
+            flushTable();
+            const translated = translateGeneral(rawLine);
+            blocks.push(`<div class="smart-line">${ansiUp.ansi_to_html(translated)}</div>`);
+        }
 
-                // 4) NVMe 键值行（key : value）
-                const nvmeMatch = plain.match(/^\s*([A-Za-z0-9_ .-]+?)\s*:\s*(.+)$/);
-                if (nvmeMatch) {
-                    const key = nvmeMatch[1].trim();
-                    const val = nvmeMatch[2].trim();
-                    if (Object.prototype.hasOwnProperty.call(NVME_KEY_MAP, key)) {
-                        const row = padEndDisplay(NVME_KEY_MAP[key], 24) + ' : ' + val;
-                        return prefix + row + suffix;
-                    }
-                }
-
-                // 5) 其他通用文本（保留原有 ANSI 颜色包裹）
-                return translateGeneral(rawLine);
-            })
-            .join('\n');
+        flushTable();
+        return blocks.join('');
     }
 
-    // 点击开始检测：转换 ANSI 颜色与中文输出
+    // 点击开始检测：转换 ANSI 颜色与中文表格输出
     runBtn.addEventListener('click', () => {
         const selectedOption = optionSelect.value;
 
@@ -372,9 +502,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     updateStatus('成功：' + response.message, 'success');
 
                     if (response.result && response.result.trim()) {
-                        const translated = translateSmartOutput(response.result);
-                        const html = ansi_up.ansi_to_html(translated);
-                        output.innerHTML = html;
+                        output.innerHTML = renderSmartOutputHtml(response.result, ansi_up);
                     } else {
                         output.textContent = '未返回 SMART 检测数据。';
                     }
