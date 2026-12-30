@@ -305,8 +305,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 .replace(/There is a newer version of this script available\./g, '检测到有更新版本的脚本可用。')
                 .replace(/Current version:/g, '当前版本：')
                 .replace(/Latest version:/g, '最新版本：')
+                .replace(/syno_smart_info\.sh updated/g, 'syno_smart_info.sh 已更新')
+                .replace(/Failed to update syno_smart_info\.sh!/g, '更新 syno_smart_info.sh 失败！')
+                .replace(/Missing file:/g, '缺少文件：')
+                .replace(/Run (.+?) to update\./g, '请运行 $1 进行更新。')
+                .replace(/Invalid option '([^']+)'/g, "无效选项 '$1'")
                 .replace(/SMART overall-health self-assessment test result:/g, 'SMART 整体健康自检结果：')
                 .replace(/SMART Health Status:/g, 'SMART 健康状态：')
+                .replace(/(SMART 健康状态：\s*(?:\x1b\[[0-9;]*m)*)OK/g, '$1正常')
                 .replace(/SMART Error Counter Log:/g, 'SMART 错误计数日志：')
                 .replace(/No Errors Logged/g, '无错误记录')
                 .replace(/PASSED/g, '通过')
@@ -319,7 +325,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 .replace(/Duration:\s*(\d+)m\s*(\d+)s/g, '耗时：$1 分 $2 秒')
                 .replace(/Duration:\s*(\d+)\s*seconds/g, '耗时：$1 秒')
                 .replace(/\bFinished\b/g, '扫描完成')
-                .replace(/M\.2 Drive (\d+)/g, 'M.2 硬盘 $1')
+                .replace(/M\.2 Drive (\S+)/g, 'M.2 硬盘 $1')
+                .replace(/System Drive (\S+)/g, '系统硬盘 $1')
+                .replace(/USB Drive/g, 'USB 硬盘')
                 .replace(/Drive (\d+)/g, '硬盘 $1')
                 .replace(/(\d+)% done\./g, '已完成 $1%。')
                 .replace(/(\S+) remaining, (\S+) hours elapsed\./g, '剩余 $1，已运行 $2 小时。')
@@ -338,6 +346,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         function translateRawValue(val) {
             return val
+                .replace(/Increased by (\d+)/g, '增加 $1')
+                .replace(/Decreased by (\d+)/g, '减少 $1')
                 .replace(/\bAverage\b/g, '平均')
                 .replace(/\bMin\/Max\b/g, '最低/最高');
         }
