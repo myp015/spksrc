@@ -60,14 +60,14 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         })
         .then(res => {
-            if (!res.ok) throw new Error('Network response was not ok');
+            if (!res.ok) throw new Error('网络响应异常');
             return res.json();
         });
     }
 
-    // 시스템 정보 로드 함수 (기존과 동일)
+    // 加载系统信息
     function loadSystemInfo() {
-        systemInfo.innerHTML = '<span style="color: #0066cc;">Loading system information...</span>';
+        systemInfo.innerHTML = '<span style="color: #0066cc;">正在加载系统信息...</span>';
 
         callAPI('info')
             .then(data => {
@@ -79,17 +79,17 @@ document.addEventListener('DOMContentLoaded', () => {
                         console.error('Failed to parse system info:', e);
                     }
                     systemInfo.innerHTML = `
-                        <strong>MODEL:</strong> <span>${infoObj.MODEL || 'N/A'}</span>
-                        <strong>PLATFORM:</strong> <span>${infoObj.PLATFORM || 'N/A'}</span>
-                        <strong>DSM_VERSION:</strong> <span>${infoObj.DSM_VERSION || 'N/A'}</span>
-                        <strong>Update:</strong> <span>${infoObj.Update || 'N/A'}</span>
+                        <strong>设备型号：</strong> <span>${infoObj.MODEL || '未知'}</span>
+                        <strong>硬件平台：</strong> <span>${infoObj.PLATFORM || '未知'}</span>
+                        <strong>DSM 版本：</strong> <span>${infoObj.DSM_VERSION || '未知'}</span>
+                        <strong>更新版本：</strong> <span>${infoObj.Update || '无'}</span>
                     `;
                 } else {
-                    systemInfo.innerHTML = `<span style="color: red;">Failed to load system information: ${data.message || 'Unknown error'}</span>`;
+                    systemInfo.innerHTML = `<span style="color: red;">加载系统信息失败：${data.message || '未知错误'}</span>`;
                 }
             })
             .catch(error => {
-                systemInfo.innerHTML = `<span style="color: red;">Error loading system information: ${error.message}</span>`;
+                systemInfo.innerHTML = `<span style="color: red;">加载系统信息出错：${error.message}</span>`;
             });
     }
 
@@ -108,62 +108,190 @@ document.addEventListener('DOMContentLoaded', () => {
     function showSudoersGuide() {
         return `
             <div style="background:#fff3cd; border:1px solid #ffc107; border-radius:6px; padding:16px; margin-top:12px; font-family:monospace;">
-                <strong style="color:#856404;">⚠️ 권한 설정이 필요합니다 / Permission Setup Required</strong><br><br>
+                <strong style="color:#856404;">⚠️ 需要权限设置</strong><br><br>
                 <span style="color:#333;">
-                    setuid 헬퍼가 준비되지 않았습니다. 보통 DSM이 설치 시 자동으로 설정하므로 이 화면은 드물게 나타납니다.<br>
-                    <em style="color:#666;">The setuid helper is not ready. DSM normally sets this up automatically at install time, so this message is rare.</em>
+                    setuid 提权辅助程序尚未就绪。通常 DSM 在安装套件时会自动配置好，出现此提示较为罕见。
                 </span><br><br>
                 <div style="background:#1e1e1e; color:#d4d4d4; padding:12px; border-radius:4px; line-height:1.8;">
-                    <span style="color:#6a9955;"># 1) 패키지를 재설치하면 대부분 자동으로 해결됩니다.</span><br>
-                    <span style="color:#6a9955;">#    Reinstalling the package usually fixes this automatically.</span><br>
+                    <span style="color:#6a9955;"># 1) 通常重新安装或升级套件即可自动修复。</span><br>
                     <br>
-                    <span style="color:#6a9955;"># 2) 그래도 안 되면 아래로 수동 설정 / manual fallback:</span><br>
-                    <span style="color:#569cd6;">sudo chown</span> root:package /var/packages/Synosmartinfo/target/bin/helper/smartinfo-helper.x86_64<br>
-                    <span style="color:#569cd6;">sudo chmod</span> <span style="color:#b5cea8;">6550</span> /var/packages/Synosmartinfo/target/bin/helper/smartinfo-helper.x86_64
+                    <span style="color:#6a9955;"># 2) 若仍未解决，请通过 SSH 执行以下命令手动修复：</span><br>
+                    <span style="color:#569cd6;">sudo chown</span> root:package /var/packages/Synosmartinfo/target/bin/helper/smartinfo-helper.$(uname -m)<br>
+                    <span style="color:#569cd6;">sudo chmod</span> <span style="color:#b5cea8;">6550</span> /var/packages/Synosmartinfo/target/bin/helper/smartinfo-helper.$(uname -m)
                 </div>
                 <br>
                 <span style="color:#856404;">
-                    설정 완료 후 다시 RUN 버튼을 눌러주세요.<br>
-                    <em>After setup is complete, please click the RUN button again.</em>
+                    配置完成后，请再次点击“开始检测”按钮。
                 </span>
             </div>
         `;
     }
-    
-    // RUN 버튼 이벤트 핸들러 수정: ANSI -> HTML 변환 후 출력
+
+    function translateSmartOutput(text) {
+        if (!text) return text;
+
+        const attrMap = {
+            'Raw_Read_Error_Rate': '读取错误率',
+            'Throughput_Performance': '吞吐量性能',
+            'Spin_Up_Time': '主轴起转时间',
+            'Start_Stop_Count': '启停次数',
+            'Reallocated_Sector_Ct': '重映射扇区计数',
+            'Read_Channel_Margin': '读取通道余量',
+            'Seek_Error_Rate': '寻道错误率',
+            'Seek_Time_Performance': '寻道时间性能',
+            'Power_On_Hours': '通电时间(小时)',
+            'Spin_Retry_Count': '主轴重试次数',
+            'Calibration_Retry_Count': '校准重试次数',
+            'Power_Cycle_Count': '通电次数',
+            'Soft_Read_Error_Rate': '软件读取错误率',
+            'Current_Helium_Level': '当前氦气水平',
+            'Available_Reservd_Space': '可用保留空间',
+            'Media_Wearout_Indicator': '介质磨损指标',
+            'Program_Fail_Count': '编程失败计数',
+            'Erase_Fail_Count': '擦除失败计数',
+            'Wear_Leveling_Count': '磨损均衡计数',
+            'Used_Rsvd_Blk_Cnt_Chip': '芯片已用保留块数',
+            'Used_Rsvd_Blk_Cnt_Tot': '总已用保留块数',
+            'Unused_Rsvd_Blk_Cnt_Tot': '总未用保留块数',
+            'Program_Fail_Cnt_Total': '总编程失败次数',
+            'Erase_Fail_Count_Total': '总擦除失败次数',
+            'Runtime_Bad_Block': '运行时坏块',
+            'End-to-End_Error': '端到端校验错误',
+            'Reported_Uncorrect': '报告的不可纠正错误',
+            'Command_Timeout': '命令超时计数',
+            'High_Fly_Writes': '高飞写入次数',
+            'Airflow_Temperature_Cel': '气流温度(°C)',
+            'G-Sense_Error_Rate': '震动/冲击错误率',
+            'Power-Off_Retract_Count': '断电磁头缩回次数',
+            'Load_Cycle_Count': '磁头加载/卸载次数',
+            'Temperature_Celsius': '硬盘温度(°C)',
+            'Hardware_ECC_Recovered': '硬件 ECC 恢复计数',
+            'Reallocated_Event_Count': '重映射事件计数',
+            'Current_Pending_Sector': '当前待映射扇区',
+            'Offline_Uncorrectable': '脱机不可纠正扇区',
+            'UDMA_CRC_Error_Count': 'UDMA CRC 校验错误',
+            'Multi_Zone_Error_Rate': '多区域写入错误率',
+            'Soft_Read_Error_Rate': '软件读取错误率',
+            'Head_Flying_Hours': '磁头飞行小时数',
+            'Total_LBAs_Written': '累计写入 LBA',
+            'Total_LBAs_Read': '累计读取 LBA',
+            'Percent_Lifetime_Remain': '剩余寿命百分比',
+            'SSD_Life_Left': 'SSD 剩余寿命',
+            'Uncorrectable_Error_Cnt': '不可纠正错误计数',
+            'Write_Error_Rate': '写入错误率',
+            'Helium_Condition_Lower': '氦气状态下限',
+            'Helium_Condition_Upper': '氦气状态上限',
+            'Critical Warning': '严重告警',
+            'Available Spare': '可用备用空间',
+            'Available Spare Threshold': '可用备用空间阈值',
+            'Percentage Used': '已用寿命百分比',
+            'Data Units Read': '读取数据单元',
+            'Data Units Written': '写入数据单元',
+            'Host Read Commands': '主机读命令数',
+            'Host Write Commands': '主机写命令数',
+            'Controller Busy Time': '控制器忙时间',
+            'Power Cycles': '通电次数',
+            'Power On Hours': '通电小时数',
+            'Unsafe Shutdowns': '异常断电次数',
+            'Media and Data Integrity Errors': '介质与数据完整性错误',
+            'Error Information Log Entries': '错误日志条目数',
+            'Warning Comp. Temperature Time': '警告复合温度时间',
+            'Critical Comp. Temperature Time': '严重复合温度时间',
+            'Temperature Sensor 1': '温度传感器 1',
+            'Temperature Sensor 2': '温度传感器 2',
+            'Temperature': '温度',
+            'critical_warning': '严重告警',
+            'temperature': '温度',
+            'available_spare': '可用备用空间',
+            'available_spare_threshold': '可用备用空间阈值',
+            'percentage_used': '已用寿命百分比',
+            'data_units_read': '读取数据单元',
+            'data_units_written': '写入数据单元',
+            'host_read_commands': '主机读命令数',
+            'host_write_commands': '主机写命令数',
+            'controller_busy_time': '控制器忙时间',
+            'power_cycles': '通电次数',
+            'power_on_hours': '通电小时数',
+            'unsafe_shutdowns': '异常断电次数',
+            'media_errors': '介质错误次数',
+            'num_err_log_entries': '错误日志条目数'
+        };
+
+        let out = text
+            .replace(/Using smartctl\s+/g, '使用 smartctl ')
+            .replace(/Using options:/g, '使用选项：')
+            .replace(/There is a newer version of this script available\./g, '检测到有更新版本的脚本可用。')
+            .replace(/Current version:/g, '当前版本：')
+            .replace(/Latest version:/g, '最新版本：')
+            .replace(/SMART overall-health self-assessment test result:/g, 'SMART 整体健康自检结果：')
+            .replace(/SMART Health Status:/g, 'SMART 健康状态：')
+            .replace(/\bPASSED\b/g, '通过')
+            .replace(/\bFAILED\b/g, '失败')
+            .replace(/No drives have increased important SMART attributes/g, '所有硬盘的关键 SMART 属性均无增长')
+            .replace(/The above drives have important SMART attributes greater than zero/g, '以上硬盘存在大于 0 的关键 SMART 属性')
+            .replace(/Increased by (\d+)/g, '增加 $1')
+            .replace(/Decreased by (\d+)/g, '减少 $1')
+            .replace(/No SCSI attributes found in expected format/g, '未找到预期格式的 SCSI 属性')
+            .replace(/Duration:\s*(\d+)m\s*(\d+)s/g, '耗时：$1 分 $2 秒')
+            .replace(/Duration:\s*(\d+)\s*seconds/g, '耗时：$1 秒')
+            .replace(/\bFinished\b/g, '扫描完成')
+            .replace(/Drive (.+?) (\d+)% done\./g, '硬盘 $1 已完成 $2%。')
+            .replace(/Drive (.+?) (\S+) remaining, (\S+) hours elapsed\./g, '硬盘 $1 剩余 $2，已运行 $3 小时。')
+            .replace(/Usage:/g, '用法：')
+            .replace(/Options:/g, '选项：')
+            .replace(/Show all SMART attributes/g, '显示全部 SMART 属性')
+            .replace(/Show usage options/g, '显示命令行用法')
+            .replace(/Show script version/g, '显示脚本版本')
+            .replace(/\bATTRIBUTE_NAME\b/g, '属性名称')
+            .replace(/\bRAW_VALUE\b/g, '原始值')
+            .replace(/\bWHEN_FAILED\b/g, '故障状态')
+            .replace(/\bVALUE\b/g, '当前值')
+            .replace(/\bWORST\b/g, '最差值')
+            .replace(/\bTHRESH\b/g, '阈值')
+            .replace(/\bTYPE\b/g, '类型')
+            .replace(/\bUPDATED\b/g, '更新方式');
+
+        const keys = Object.keys(attrMap).sort((a, b) => b.length - a.length);
+        for (const key of keys) {
+            const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            out = out.replace(new RegExp(escaped, 'g'), `${key}(${attrMap[key]})`);
+        }
+        return out;
+    }
+
+    // 点击开始检测：转换 ANSI 颜色与中文输出
     runBtn.addEventListener('click', () => {
         const selectedOption = optionSelect.value;
 
-        updateStatus('Starting SMART scan... Please wait.', 'warning');
-        output.textContent = 'Initiating SMART scan...\nPlease wait up to 2 minutes.';
+        updateStatus('正在执行 SMART 扫描，请稍候...', 'warning');
+        output.textContent = '正在启动 SMART 扫描...\n最多可能需要等待 2 分钟，请耐心等候。';
         setButtonsEnabled(false);
 
         callAPI('run', { option: selectedOption })
             .then(response => {
                 if (response.success) {
-                    updateStatus('Success: ' + response.message, 'success');
+                    updateStatus('成功：' + response.message, 'success');
 
                     if (response.result && response.result.trim()) {
-                        // ANSI 컬러 코드를 HTML 스타일로 변환
-                        const html = ansi_up.ansi_to_html(response.result);
+                        const translated = translateSmartOutput(response.result);
+                        const html = ansi_up.ansi_to_html(translated);
                         output.innerHTML = html;
                     } else {
-                        output.textContent = 'No SMART result data returned.';
+                        output.textContent = '未返回 SMART 检测数据。';
                     }
                 } else {
-                    updateStatus('Failed: ' + response.message, 'error');
-                    // sudoers 파일 미존재 여부 감지
+                    updateStatus('失败：' + response.message, 'error');
                     if (response.sudoers_missing === true) {
-                        output.innerHTML = 'Error: ' + response.message + showSudoersGuide();
+                        output.innerHTML = '错误：' + response.message + showSudoersGuide();
                     } else {
-                        output.textContent = 'Error: ' + response.message;
+                        output.textContent = '错误：' + response.message;
                     }
                 }
             })
             .catch(error => {
                 console.error('Run command error:', error);
-                updateStatus('Error: ' + error.message, 'error');
-                output.textContent = 'Error occurred: ' + error.message;
+                updateStatus('错误：' + error.message, 'error');
+                output.textContent = '发生错误：' + error.message;
             })
             .finally(() => {
                 setButtonsEnabled(true);

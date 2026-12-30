@@ -64,7 +64,7 @@ if [ -z "${AUTH_USER}" ]; then
     MSG+=" cookie_present=$([ -n "${HTTP_COOKIE:-}" ] && echo yes || echo no)"
     MSG+=" cookie_count=${COOKIE_COUNT} has_id_cookie=${HAS_ID_COOKIE}"
     log "${MSG}"
-    echo '{"success":false,"message":"unauthorized - sign in to DSM first","result":null}'
+    echo '{"success":false,"message":"未认证，请先登录 DSM","result":null}'
     exit 0
 fi
 
@@ -98,7 +98,7 @@ GET)
     ;;
 *)
     log "Unsupported METHOD: ${REQUEST_METHOD}"
-    echo '{"success":false,"message":"Unsupported METHOD","result":null}'
+    echo '{"success":false,"message":"不支持的请求方法","result":null}'
     exit 0
     ;;
 esac
@@ -201,7 +201,7 @@ case "${ACTION}" in
 info)
     log "[DEBUG] Getting system information"
     DATA="$(get_system_info)"
-    json_response true "System information retrieved" "${DATA}"
+    json_response true "系统信息获取成功" "${DATA}"
     ;;
 
 run)
@@ -209,7 +209,7 @@ run)
         "-v"|"-h")
             # Finished 대기 없이 바로 실행 + 출력
             if [ ! -x "${SMART_SCRIPT}" ]; then
-                json_response false "Smart script not found or not executable" ""
+                json_response false "未找到 SMART 脚本或无执行权限" ""
                 log "[ERROR] Smart script not found or not executable"
                 exit 0
             fi
@@ -230,12 +230,12 @@ run)
                 mv "$TMP_RESULT" "${RESULT_FILE}"
                 chmod 644 "${RESULT_FILE}"
                 SMART_RESULT="$(cat "${RESULT_FILE}")"
-                json_response true "SMART script output" "$SMART_RESULT"
+                json_response true "SMART 脚本输出完成" "$SMART_RESULT"
             else
                 LAST_ERROR=$(tail -20 "$TMP_STDERR" | tail -c 2000 | sed ':a;N;$!ba;s/\n/\\n/g')
-                [ -z "$LAST_ERROR" ] && LAST_ERROR="Unknown error or no error output"
+                [ -z "$LAST_ERROR" ] && LAST_ERROR="未知错误或无错误输出"
                 SUDOERS_MISSING=$(check_sudoers)
-                json_response false "SMART script failed" "$LAST_ERROR" "$SUDOERS_MISSING"
+                json_response false "SMART 脚本执行失败" "$LAST_ERROR" "$SUDOERS_MISSING"
                 log "[ERROR] SMART script failed: $LAST_ERROR"
             fi
             rm -f "$TMP_RESULT" "$TMP_STDERR"
@@ -243,7 +243,7 @@ run)
         ""|"-a")
             # 기존 Finished 대기 루프 방식
             if [ ! -x "${SMART_SCRIPT}" ]; then
-                json_response false "Smart script not found or not executable" ""
+                json_response false "未找到 SMART 脚本或无执行权限" ""
                 log "[ERROR] Smart script not found or not executable"
                 exit 0
             fi
@@ -280,25 +280,25 @@ run)
                 mv "$TMP_RESULT" "${RESULT_FILE}"
                 chmod 644 "${RESULT_FILE}"
                 SMART_RESULT="$(cat "${RESULT_FILE}")"
-                json_response true "SMART scan completed" "$SMART_RESULT"
+                json_response true "SMART 扫描完成" "$SMART_RESULT"
             else
                 LAST_ERROR=$(tail -20 "$TMP_STDERR" | tail -c 2000 | sed ':a;N;$!ba;s/\n/\\n/g')
-                [ -z "$LAST_ERROR" ] && LAST_ERROR="Unknown error or no error output"
+                [ -z "$LAST_ERROR" ] && LAST_ERROR="未知错误或无错误输出"
                 SUDOERS_MISSING=$(check_sudoers)
-                json_response false "SMART scan failed" "$LAST_ERROR" "$SUDOERS_MISSING"
+                json_response false "SMART 扫描失败" "$LAST_ERROR" "$SUDOERS_MISSING"
                 log "[ERROR] SMART scan failed: $LAST_ERROR"
             fi
             rm -f "$TMP_RESULT" "$TMP_STDERR"
             ;;
         *)
-            json_response false "Invalid option: ${OPTION}" ""
+            json_response false "无效选项：${OPTION}" ""
             exit 0
             ;;
         esac
         ;;
 *)
     log "[ERROR] Invalid action: ${ACTION}"
-    json_response false "Invalid action: ${ACTION}" ""
+    json_response false "无效操作：${ACTION}" ""
     ;;
 esac
 

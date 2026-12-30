@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
-    <title>Synology SMART INFO</title>
+    <title>群晖 SMART 信息</title>
     <link rel="icon" type="image/png" sizes="32x32" href="images/icon_256.png">
     <link rel="shortcut icon" href="images/icon_256.png">    
     <meta charset="utf-8">
     <script src="ansi_up.js"></script>
     <style>
         body { 
-            font-family: Arial, sans-serif; 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif; 
             margin: 20px; 
             background-color: #f5f5f5;
         }
@@ -149,31 +149,31 @@
 <body>
     <div class="container">
         <div class="header">
-            <h1>Synology SMART INFO</h1>
-            <p>Advanced Drive Health Monitoring Tool</p>
+            <h1>群晖 SMART 信息</h1>
+            <p>高级硬盘 S.M.A.R.T. 健康状态监控工具</p>
         </div>
 
         <div class="info-panel">
-            <h3>System Information</h3>
-            <div id="systemInfo" class="system-info">Loading system information...</div>
+            <h3>系统信息</h3>
+            <div id="systemInfo" class="system-info">正在加载系统信息...</div>
         </div>
 
         <div class="smart-section">
-            <h2>SMART Choose Option</h2>
+            <h2>SMART 检测选项</h2>
             
-            <label for="optionSelect">Choose Option:</label>
+            <label for="optionSelect">选择检测模式：</label>
             <select id="optionSelect">
-                <option value="" selected>Default SMART scan</option>
-                <option value="-a">Show all SMART attributes (-a)</option>
-                <option value="-h">Show usage options (-h)</option>
-                <option value="-v">Show script version (-v)</option>
+                <option value="" selected>默认 SMART 扫描</option>
+                <option value="-a">显示全部 SMART 属性 (-a)</option>
+                <option value="-h">显示命令行用法 (-h)</option>
+                <option value="-v">显示脚本版本 (-v)</option>
             </select>
 
-            <button id="runBtn">RUN</button>
+            <button id="runBtn">开始检测</button>
 
-            <div class="status info" id="status">Ready</div>
+            <div class="status info" id="status">就绪</div>
 
-            <div id="output" class="output">Click "RUN" button to execute SMART command...</div> 
+            <div id="output" class="output">点击“开始检测”按钮执行硬盘 SMART 扫描...</div> 
             
         </div>
     </div>

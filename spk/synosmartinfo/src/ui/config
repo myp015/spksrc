@@ -2,7 +2,7 @@
   "dsm-wrapper.js": {
     "PeterSuh.SynoSmartInfo.AppInstance": {
       "type": "app",
-      "title": "Syno Smart Info",
+      "title": "群晖 SMART 信息",
       "version": "1.0",
       "icon": "images/icon_256.png",
       "allowMultiInstance": false,
@@ -12,7 +12,7 @@
     },
     "PeterSuh.SynoSmartInfo.AppWindow": {
       "type": "lib",
-      "title": "Syno Smart Info",
+      "title": "群晖 SMART 信息",
       "icon": "images/icon_256.png"
     }
   }
