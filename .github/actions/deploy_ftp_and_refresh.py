@@ -76,6 +76,7 @@ def upload_single_spk(
     user: str,
     password: str,
     remote_dir: str,
+    force: bool = False,
 ) -> None:
     filename = spk_path.name
     local_size = spk_path.stat().st_size
@@ -84,19 +85,29 @@ def upload_single_spk(
     remote_final = posixpath.join(remote_dir, filename)
 
     last_err = None
+    temp_created_in_this_run = False
     for attempt in range(1, MAX_UPLOAD_ATTEMPTS + 1):
         ftp = None
         try:
             ftp = open_ftp(host, port, user, password, remote_dir)
-            existing = remote_size(ftp, remote_final)
-            if existing is not None and existing == local_size:
-                print(
-                    f"Skipped {filename} (already present on FTP with same size {local_size} bytes)",
-                    flush=True,
-                )
-                return
+            if not force:
+                existing = remote_size(ftp, remote_final)
+                if existing is not None and existing == local_size:
+                    print(
+                        f"Skipped {filename} (already present on FTP with same size {local_size} bytes)",
+                        flush=True,
+                    )
+                    return
 
-            offset = remote_size(ftp, remote_temp)
+            if not temp_created_in_this_run:
+                # Never resume onto a stale .uploading file left behind by an earlier run.
+                try:
+                    ftp.delete(remote_temp)
+                except ftplib.all_errors:
+                    pass
+
+            offset = remote_size(ftp, remote_temp) if (attempt > 1 and temp_created_in_this_run) else None
+            temp_created_in_this_run = True
             if offset is not None and 0 < offset < local_size:
                 print(
                     f"Resuming {filename} from {offset}/{local_size} bytes (attempt {attempt}/{MAX_UPLOAD_ATTEMPTS})...",
@@ -112,11 +123,26 @@ def upload_single_spk(
                         file=sys.stderr,
                         flush=True,
                     )
+                    try:
+                        ftp.delete(remote_temp)
+                    except ftplib.all_errors:
+                        pass
                     with spk_path.open("rb") as f:
                         ftp.storbinary(f"STOR {remote_temp}", f, blocksize=65536)
             else:
                 with spk_path.open("rb") as f:
                     ftp.storbinary(f"STOR {remote_temp}", f, blocksize=65536)
+
+            uploaded_size = remote_size(ftp, remote_temp)
+            if uploaded_size is not None and uploaded_size != local_size:
+                try:
+                    ftp.delete(remote_temp)
+                except ftplib.all_errors:
+                    pass
+                temp_created_in_this_run = False
+                raise ftplib.error_temp(
+                    f"Size mismatch for {remote_temp}: expected {local_size} bytes, got {uploaded_size} bytes"
+                )
 
             try:
                 ftp.rename(remote_temp, remote_final)
@@ -134,10 +160,20 @@ def upload_single_spk(
                         pass
                     with spk_path.open("rb") as f:
                         ftp.storbinary(f"STOR {remote_final}", f, blocksize=65536)
+                    final_size = remote_size(ftp, remote_final)
+                    if final_size is not None and final_size != local_size:
+                        try:
+                            ftp.delete(remote_final)
+                        except ftplib.all_errors:
+                            pass
+                        temp_created_in_this_run = False
+                        raise ftplib.error_temp(
+                            f"Size mismatch for {remote_final}: expected {local_size} bytes, got {final_size} bytes"
+                        )
 
             print(f"Uploaded {filename} ({local_size} bytes) -> {remote_final}", flush=True)
             return
-        except (ftplib.all_errors, OSError) as exc:
+        except ftplib.all_errors as exc:
             last_err = exc
             print(
                 f"[RETRY {attempt}/{MAX_UPLOAD_ATTEMPTS}] FTP upload failed for {filename}: {exc}",
@@ -163,6 +199,21 @@ def prune_old_versions(
         return
 
     entries = ftp.nlst(remote_dir)
+    for entry in entries:
+        fname = posixpath.basename(entry)
+        if fname.endswith(".uploading"):
+            remote_path = posixpath.join(remote_dir, fname)
+            try:
+                ftp.delete(remote_path)
+                print(f"Removed lingering temp file: {fname}", flush=True)
+            except ftplib.error_perm as exc:
+                if not str(exc).startswith("550"):
+                    print(
+                        f"::warning::Failed to delete lingering temp file {fname}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+
     groups: dict[tuple[str, str], list[tuple[tuple, str]]] = defaultdict(list)
     for entry in entries:
         fname = posixpath.basename(entry)
@@ -199,7 +250,11 @@ def prune_old_versions(
     print(f"Prune summary: keep_versions={keep_versions}, deleted={deleted_count}", flush=True)
 
 
-def upload_spks_to_ftp(spk_files: list[Path]) -> None:
+def upload_spks_to_ftp(
+    spk_files: list[Path],
+    force: bool = False,
+    run_prune: bool = True,
+) -> None:
     host = os.environ.get("FTP_HOST", "").strip()
     user = os.environ.get("FTP_USERNAME", "").strip()
     password = os.environ.get("FTP_PASSWORD", "").strip()
@@ -210,6 +265,8 @@ def upload_spks_to_ftp(spk_files: list[Path]) -> None:
     keep_versions = int(keep_raw) if keep_raw else DEFAULT_KEEP_VERSIONS
     workers_raw = os.environ.get("FTP_MAX_WORKERS", "").strip()
     max_workers = max(1, int(workers_raw)) if workers_raw else DEFAULT_MAX_WORKERS
+    force_env = os.environ.get("FTP_FORCE_UPLOAD", "").strip().lower() in {"1", "true", "yes"}
+    effective_force = force or force_env
 
     if not host or not user or not password:
         raise RuntimeError(
@@ -217,26 +274,30 @@ def upload_spks_to_ftp(spk_files: list[Path]) -> None:
         )
 
     workers = min(max_workers, len(spk_files))
-    print(f"Starting FTP upload ({len(spk_files)} file(s), workers={workers})...", flush=True)
+    print(
+        f"Starting FTP upload ({len(spk_files)} file(s), workers={workers}, force={effective_force})...",
+        flush=True,
+    )
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [
-            pool.submit(upload_single_spk, spk_path, host, port, user, password, remote_dir)
+            pool.submit(upload_single_spk, spk_path, host, port, user, password, remote_dir, effective_force)
             for spk_path in spk_files
         ]
         for fut in as_completed(futures):
             fut.result()
 
-    ftp = None
-    try:
-        ftp = open_ftp(host, port, user, password, remote_dir)
-        prune_old_versions(
-            ftp,
-            remote_dir,
-            keep_versions,
-            {p.name for p in spk_files},
-        )
-    finally:
-        close_ftp(ftp)
+    if run_prune:
+        ftp = None
+        try:
+            ftp = open_ftp(host, port, user, password, remote_dir)
+            prune_old_versions(
+                ftp,
+                remote_dir,
+                keep_versions,
+                {p.name for p in spk_files},
+            )
+        finally:
+            close_ftp(ftp)
 
 
 def post_update_step(url: str, token: str, payload: dict[str, str]) -> dict:
@@ -276,7 +337,7 @@ def post_update_step(url: str, token: str, payload: dict[str, str]) -> dict:
     raise RuntimeError("Unreachable")
 
 
-def refresh_sspks_index() -> None:
+def refresh_sspks_index() -> tuple[int, list[str]]:
     token = os.environ.get("SSPKS_UPDATE_TOKEN", "").strip()
     if not token:
         print(
@@ -284,7 +345,7 @@ def refresh_sspks_index() -> None:
             "skipping automatic index refresh.",
             flush=True,
         )
-        return
+        return 0, []
 
     update_url = os.environ.get("SSPKS_UPDATE_URL", "").strip() or DEFAULT_UPDATE_URL
     print(f"Triggering incremental index refresh at {update_url} ...", flush=True)
@@ -300,6 +361,7 @@ def refresh_sspks_index() -> None:
     after = int(data.get("after", 0))
     print(f"Started index job {job_id} (percent={data.get('percent', 0)}%)", flush=True)
 
+    failed_names: list[str] = []
     while data.get("type") != "complete":
         time.sleep(0.2)
         data = post_update_step(
@@ -311,8 +373,11 @@ def refresh_sspks_index() -> None:
             raise RuntimeError(f"Index step failed: {data.get('message', data)}")
         for ev in data.get("events", []):
             if ev.get("type") == "failure":
+                name = ev.get("name", "unknown")
+                if isinstance(name, str) and name and name not in failed_names:
+                    failed_names.append(name)
                 print(
-                    f"INDEX FAILURE: {ev.get('name', 'unknown')} -> {ev.get('detail', '')}",
+                    f"INDEX FAILURE: {name} -> {ev.get('detail', '')}",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -331,8 +396,7 @@ def refresh_sspks_index() -> None:
         f"deleted={data.get('deleted', 0)}, failed={failed}",
         flush=True,
     )
-    if failed > 0:
-        raise RuntimeError(f"Index refresh reported {failed} failed package(s).")
+    return failed, failed_names
 
 
 def main() -> int:
@@ -355,7 +419,21 @@ def main() -> int:
         print(f" - {f.name}", flush=True)
 
     upload_spks_to_ftp(spk_files)
-    refresh_sspks_index()
+    failed, failed_names = refresh_sspks_index()
+    if failed > 0:
+        by_name = {p.name: p for p in spk_files}
+        retry_spks = [by_name[name] for name in failed_names if name in by_name]
+        if retry_spks:
+            print(
+                f"Self-healing: forcing re-upload of {len(retry_spks)} index-failed package(s): "
+                f"{', '.join(p.name for p in retry_spks)}",
+                flush=True,
+            )
+            upload_spks_to_ftp(retry_spks, force=True, run_prune=False)
+            failed, _ = refresh_sspks_index()
+
+    if failed > 0:
+        raise RuntimeError(f"Index refresh reported {failed} failed package(s).")
     return 0
 
 
