@@ -26,6 +26,7 @@ on:
           - homebox
           - python314
           - qbittorrent
+          - syno-network
           - synosmartinfo
           - transmission
       version:
